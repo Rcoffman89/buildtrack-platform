@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient.js";
 import StatusPill from "../components/StatusPill.jsx";
@@ -28,17 +28,24 @@ export default function Dashboard() {
   const [openCategory, setOpenCategory] = useState(null);
   const [editingCategory, setEditingCategory] = useState(null);
   const [categoryInput, setCategoryInput] = useState("");
+  const loadSeq = useRef(0);
 
+  // Budgets (category targets, the total they add up to, and task cost estimates) are for
+  // admins only. Members see actual spend: what has been invoiced.
   useEffect(() => {
     load();
-  }, [projectId]);
+  }, [projectId, isAdmin]);
 
   async function load() {
+    // The role arrives a moment after the page opens, so load() can run twice; only the latest
+    // run is allowed to set state.
+    const seq = ++loadSeq.current;
     const { data, error } = await supabase
       .from("tasks")
-      .select("id,title,category,status,percent_complete,assigned_to,due_date,milestone,estimated_cost")
+      .select(`id,title,category,status,percent_complete,assigned_to,due_date,milestone${isAdmin ? ",estimated_cost" : ""}`)
       .eq("project_id", projectId)
       .order("due_date", { ascending: true });
+    if (seq !== loadSeq.current) return;
     if (error) setError(error.message);
     else setTasks(data);
 
@@ -47,6 +54,7 @@ export default function Dashboard() {
       .select("id,amount,category,invoice_date,description,task_id,vendors(name)")
       .eq("project_id", projectId)
       .order("invoice_date", { ascending: false });
+    if (seq !== loadSeq.current) return;
     setActualCost((invoiceData ?? []).reduce((sum, inv) => sum + Number(inv.amount), 0));
 
     // Invoices are the project's expenses: each carries its own category, so a category's
@@ -62,10 +70,15 @@ export default function Dashboard() {
     setCategoryActuals(actuals);
     setCategoryInvoices(byCategory);
 
+    if (!isAdmin) {
+      setCategoryTargets({});
+      return;
+    }
     const { data: categoryBudgetData } = await supabase
       .from("project_category_budgets")
       .select("category,target_amount")
       .eq("project_id", projectId);
+    if (seq !== loadSeq.current) return;
     setCategoryTargets(Object.fromEntries((categoryBudgetData ?? []).map((c) => [c.category, c.target_amount])));
   }
 
@@ -107,9 +120,11 @@ export default function Dashboard() {
   // null (not 0) when no category targets exist at all, so the empty state reads "no budget
   // set yet" instead of misleadingly showing "$0 target".
   const targetBudget =
-    Object.keys(categoryTargets).length > 0
+    isAdmin && Object.keys(categoryTargets).length > 0
       ? Object.values(categoryTargets).reduce((sum, t) => sum + Number(t), 0)
       : null;
+  // Admin table: Category, Target, Actual, progress bar, edit button. Member table: Category, Actual.
+  const categoryColumns = isAdmin ? 5 : 2;
 
   return (
     <div>
@@ -144,25 +159,29 @@ export default function Dashboard() {
               />
             </div>
           </>
-        ) : (
+        ) : isAdmin ? (
           <p className="task-meta">
             ${actualCost.toLocaleString(undefined, { minimumFractionDigits: 2 })} spent so far. No target budget set
             — set targets in the category breakdown below.
           </p>
+        ) : (
+          <div className="budget-card-row">
+            <span>${actualCost.toLocaleString(undefined, { minimumFractionDigits: 2 })} spent so far</span>
+          </div>
         )}
       </div>
 
       <div style={{ marginBottom: 20 }}>
-        <h3 style={{ margin: "0 0 8px" }}>Budget by Category</h3>
+        <h3 style={{ margin: "0 0 8px" }}>{isAdmin ? "Budget by Category" : "Spend by Category"}</h3>
 
         <table className="task-table">
           <thead>
             <tr>
               <th>Category</th>
-              <th>Target</th>
+              {isAdmin && <th>Target</th>}
               <th>Actual</th>
-              <th style={{ minWidth: 140 }}></th>
-              <th></th>
+              {isAdmin && <th style={{ minWidth: 140 }}></th>}
+              {isAdmin && <th></th>}
             </tr>
           </thead>
           <tbody>
@@ -188,6 +207,7 @@ export default function Dashboard() {
                       {rows.length > 0 && <span className="task-meta"> ({rows.length})</span>}
                     </button>
                   </td>
+                  {isAdmin && (
                   <td data-label="Target">
                     {editingCategory === cat ? (
                       <input
@@ -205,7 +225,9 @@ export default function Dashboard() {
                       "—"
                     )}
                   </td>
+                  )}
                   <td data-label="Actual">{money(actual)}</td>
+                  {isAdmin && (
                   <td data-label="Progress">
                     {target && (
                       <div className="progress-track">
@@ -216,9 +238,10 @@ export default function Dashboard() {
                       </div>
                     )}
                   </td>
+                  )}
+                  {isAdmin && (
                   <td style={{ whiteSpace: "nowrap" }}>
-                    {isAdmin &&
-                      !isUncategorized &&
+                    {!isUncategorized &&
                       (editingCategory === cat ? (
                         <>
                           <button onClick={() => handleSaveCategoryTarget(cat)}>Save</button>
@@ -238,13 +261,15 @@ export default function Dashboard() {
                         </button>
                       ))}
                   </td>
+                  )}
                 </tr>
                 {isOpen && (
                   <tr className="category-detail">
-                    <td colSpan={5}>
+                    <td colSpan={categoryColumns}>
                       {(() => {
                         // Line-item view: the tasks in this category, each with its estimated
-                        // cost (set on the task) against what has been invoiced to it so far.
+                        // cost (set on the task, admins only) against what has been invoiced to it
+                        // so far.
                         const catTasks = (tasks ?? []).filter((t) => t.category === cat);
                         if (catTasks.length === 0) return null;
                         const invoicedByTask = {};
@@ -259,7 +284,7 @@ export default function Dashboard() {
                               <thead>
                                 <tr>
                                   <th>Task</th>
-                                  <th>Estimated</th>
+                                  {isAdmin && <th>Estimated</th>}
                                   <th>Invoiced</th>
                                 </tr>
                               </thead>
@@ -269,15 +294,19 @@ export default function Dashboard() {
                                     <td data-label="Task">
                                       <Link to={`/projects/${projectId}/tasks/${t.id}`}>{t.title}</Link>
                                     </td>
-                                    <td data-label="Estimated">{t.estimated_cost != null ? money(t.estimated_cost) : "—"}</td>
+                                    {isAdmin && (
+                                      <td data-label="Estimated">{t.estimated_cost != null ? money(t.estimated_cost) : "—"}</td>
+                                    )}
                                     <td data-label="Invoiced">{money(invoicedByTask[t.id] || 0)}</td>
                                   </tr>
                                 ))}
-                                <tr>
-                                  <td data-label="Task" className="task-meta">Total of task estimates</td>
-                                  <td data-label="Estimated">{money(estTotal)}</td>
-                                  <td></td>
-                                </tr>
+                                {isAdmin && (
+                                  <tr>
+                                    <td data-label="Task" className="task-meta">Total of task estimates</td>
+                                    <td data-label="Estimated">{money(estTotal)}</td>
+                                    <td></td>
+                                  </tr>
+                                )}
                               </tbody>
                             </table>
                             <h4 style={{ margin: "10px 0 6px" }}>Expenses</h4>

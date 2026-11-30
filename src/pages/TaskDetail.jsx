@@ -12,7 +12,8 @@ const STATUS_OPTIONS = ["Not Started", "In Progress", "Complete", "Blocked"];
 export default function TaskDetail() {
   const { projectId, id } = useParams();
   const navigate = useNavigate();
-  const { organizationId } = useAuth();
+  // Cost estimates are budget numbers, so only admins see or change them.
+  const { organizationId, isAdmin } = useAuth();
   const [task, setTask] = useState(null);
   const [predecessors, setPredecessors] = useState([]);
   const [dependents, setDependents] = useState([]);
@@ -380,15 +381,19 @@ export default function TaskDetail() {
           ))}
         </select>
 
-        <label htmlFor="estimated-cost">Estimated cost ($)</label>
-        <input
-          id="estimated-cost"
-          type="number"
-          min="0"
-          step="0.01"
-          value={form.estimated_cost ?? ""}
-          onChange={(e) => setForm({ ...form, estimated_cost: e.target.value || null })}
-        />
+        {isAdmin && (
+          <>
+            <label htmlFor="estimated-cost">Estimated cost ($)</label>
+            <input
+              id="estimated-cost"
+              type="number"
+              min="0"
+              step="0.01"
+              value={form.estimated_cost ?? ""}
+              onChange={(e) => setForm({ ...form, estimated_cost: e.target.value || null })}
+            />
+          </>
+        )}
 
         <label htmlFor="start">Start date</label>
         <input

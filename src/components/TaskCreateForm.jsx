@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabaseClient.js";
 import { CATEGORY_OPTIONS } from "../lib/categories.js";
+import { useAuth } from "../contexts/AuthContext.jsx";
 
 export default function TaskCreateForm({ projectId, existingTasks, onCreated, onCancel }) {
+  // Cost estimates are budget numbers, so only admins see or set them.
+  const { isAdmin } = useAuth();
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("");
   const [startDate, setStartDate] = useState("");
@@ -104,15 +107,19 @@ export default function TaskCreateForm({ projectId, existingTasks, onCreated, on
         ))}
       </select>
 
-      <label htmlFor="estimated-cost">Estimated cost ($)</label>
-      <input
-        id="estimated-cost"
-        type="number"
-        min="0"
-        step="0.01"
-        value={estimatedCost}
-        onChange={(e) => setEstimatedCost(e.target.value)}
-      />
+      {isAdmin && (
+        <>
+          <label htmlFor="estimated-cost">Estimated cost ($)</label>
+          <input
+            id="estimated-cost"
+            type="number"
+            min="0"
+            step="0.01"
+            value={estimatedCost}
+            onChange={(e) => setEstimatedCost(e.target.value)}
+          />
+        </>
+      )}
 
       {existingTasks && existingTasks.length > 0 && (
         <>
