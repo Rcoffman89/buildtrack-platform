@@ -99,7 +99,22 @@ export default async () => {
   const siteUrl = process.env.URL || "https://buildtrack-montego-platform.netlify.app";
 
   let projectQuery = admin.from("projects").select("id,name,status,organization_id").neq("status", "Complete").order("name");
-  if (process.env.WEEKLY_SPEND_ORG_ID) projectQuery = projectQuery.eq("organization_id", process.env.WEEKLY_SPEND_ORG_ID);
+  if (process.env.WEEKLY_SPEND_ORG_ID) {
+    projectQuery = projectQuery.eq("organization_id", process.env.WEEKLY_SPEND_ORG_ID);
+  } else {
+    // No org set: report every org except the demo one (seeded by scripts/seed-demo.mjs).
+    // Uses .or() rather than .neq() so projects with no organization are still included.
+    const { data: demoOrg, error: demoErr } = await admin
+      .from("organizations")
+      .select("id")
+      .eq("name", "BuildTrack Demo")
+      .maybeSingle();
+    if (demoErr) {
+      console.error("weekly-spend: demo org lookup failed", demoErr.message);
+      return;
+    }
+    if (demoOrg) projectQuery = projectQuery.or(`organization_id.is.null,organization_id.neq.${demoOrg.id}`);
+  }
   const { data: projects, error: projErr } = await projectQuery;
   if (projErr) {
     console.error("weekly-spend: projects query failed", projErr.message);
