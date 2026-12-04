@@ -236,6 +236,26 @@ label {
   font-size: 13px;
 }
 
+/* Super admin client switcher, sitting before the bell and the email in the top bar. */
+.client-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.client-switcher select {
+  width: auto;
+  max-width: 220px;
+  padding: 5px 8px;
+  font-size: 13px;
+}
+
+.client-switcher-error {
+  color: var(--blocked-fg);
+  font-size: 12px;
+}
+
 .app-content {
   padding: 28px;
   max-width: 1100px;

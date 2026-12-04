@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { useOrg } from "../contexts/OrgContext.jsx";
 import NotificationBell from "./NotificationBell.jsx";
+import ClientSwitcher from "./ClientSwitcher.jsx";
 
 export default function Layout() {
   const { user, isAdmin, signOut } = useAuth();
@@ -64,6 +65,7 @@ export default function Layout() {
           )}
         </nav>
         <div className="app-nav-user">
+          <ClientSwitcher />
           {!isBusiness && <NotificationBell />}
           <span>{user?.email}</span>
           <button onClick={signOut}>Sign out</button>
