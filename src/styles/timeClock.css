@@ -1,0 +1,316 @@
+/* Time clock: the helper's phone page (/clock/<token>) and the admin Time Clock tab.
+   Kept in its own file so it doesn't collide with other changes to index.css. */
+
+/* Helper phone page ------------------------------------------------------------------------ */
+.clock-screen {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 24px 16px 40px;
+  background: var(--ground);
+}
+
+.clock-card {
+  width: 100%;
+  max-width: 440px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 24px 20px;
+}
+
+.clock-card h1 {
+  font-size: 26px;
+  margin: 0 0 16px;
+}
+
+.clock-project {
+  margin: 0 0 2px;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-soft);
+}
+
+.clock-status {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  margin-bottom: 16px;
+  font-size: 15px;
+}
+
+.clock-status strong {
+  font-size: 18px;
+}
+
+.clock-status.is-on {
+  background: var(--done-bg);
+  color: var(--done-fg);
+}
+
+.clock-status.is-off {
+  background: var(--none-bg);
+  color: var(--none-fg);
+}
+
+.clock-btn {
+  display: block;
+  width: 100%;
+  min-height: 88px;
+  font-size: 26px;
+  font-weight: 700;
+  border-radius: 14px;
+  letter-spacing: 0.01em;
+}
+
+.clock-btn-in {
+  background: var(--done-fg);
+  color: var(--accent-contrast);
+}
+
+.clock-btn-out {
+  background: var(--blocked-fg);
+  color: var(--accent-contrast);
+}
+
+.clock-message {
+  margin: 12px 0 0;
+  font-weight: 600;
+  text-align: center;
+}
+
+.clock-totals {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 20px 0 8px;
+}
+
+.clock-totals > div {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.clock-total-value {
+  font-size: 22px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.clock-total-label {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-soft);
+}
+
+.clock-shifts {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.clock-shifts li {
+  padding: 4px 0;
+}
+
+.clock-hint {
+  margin: 20px 0 0;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+/* Admin Time Clock tab ---------------------------------------------------------------------- */
+.tc-tabs {
+  margin-bottom: 20px;
+}
+
+.tc-section {
+  margin-bottom: 28px;
+}
+
+.tc-section h2 {
+  font-size: 18px;
+  margin: 0 0 10px;
+}
+
+.tc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 14px;
+}
+
+.tc-secondary {
+  background: var(--card);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+}
+
+.tc-btn-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 8px 16px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  text-decoration: none;
+}
+
+.tc-week-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.tc-week-nav strong {
+  min-width: 190px;
+  text-align: center;
+}
+
+.tc-flag {
+  display: inline-block;
+  font-size: 12px;
+  line-height: 1.3;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--pending-bg);
+  color: var(--pending-fg);
+  margin: 2px 4px 2px 0;
+}
+
+.tc-flag.is-bad {
+  background: var(--blocked-bg);
+  color: var(--blocked-fg);
+}
+
+.tc-warning {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--pending-bg);
+  color: var(--pending-fg);
+  margin: 0 0 12px;
+}
+
+.tc-ok {
+  color: var(--done-fg);
+  margin: 6px 0 0;
+}
+
+.tc-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tc-total-row td {
+  font-weight: 700;
+}
+
+.tc-inactive td {
+  color: var(--ink-soft);
+}
+
+.tc-link-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent-soft);
+}
+
+.tc-link-box code {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+  margin: 6px 0 10px;
+}
+
+.tc-editor {
+  margin: 12px 0 18px;
+}
+
+.tc-editor-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.tc-radio {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 14px;
+  color: var(--ink);
+  margin: 8px 0;
+}
+
+.tc-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+@media (max-width: 640px) {
+  .tc-editor-row {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .tc-week-nav strong {
+    min-width: 0;
+    flex: 1 1 100%;
+    order: -1;
+    text-align: left;
+  }
+
+  /* The week table has a column per day; on a phone each helper becomes a card (task-table),
+     and the right-aligned numbers read better left of their labels' row. */
+  .task-table td.tc-num {
+    white-space: normal;
+  }
+}
+
+/* Printing the week: just the summary, no app chrome or buttons. */
+@media print {
+  .app-nav,
+  .sub-nav,
+  .back-link,
+  .tc-tabs,
+  .tc-actions,
+  .tc-week-nav button,
+  .tc-no-print {
+    display: none !important;
+  }
+
+  body,
+  .app-content {
+    background: #fff;
+    color: #000;
+    padding: 0;
+  }
+
+  .task-table {
+    border: 1px solid #999;
+  }
+}

@@ -21,6 +21,8 @@ import GlCodes from "./pages/GlCodes.jsx";
 import Rfps from "./pages/Rfps.jsx";
 import RfpDetail from "./pages/RfpDetail.jsx";
 import VendorBid from "./pages/VendorBid.jsx";
+import ClockIn from "./pages/ClockIn.jsx";
+import TimeClock from "./pages/TimeClock.jsx";
 import BusinessHome from "./pages/BusinessHome.jsx";
 import Mileage from "./pages/Mileage.jsx";
 import Settings from "./pages/Settings.jsx";
@@ -36,6 +38,7 @@ export default function App() {
             <Route path="/login" element={<Login />} />
             <Route path="/set-password" element={<SetPassword />} />
             <Route path="/bid/:token" element={<VendorBid />} />
+            <Route path="/clock/:token" element={<ClockIn />} />
             <Route
               path="/"
               element={
@@ -58,6 +61,7 @@ export default function App() {
                 <Route path="mileage" element={<BusinessOnly><Mileage /></BusinessOnly>} />
                 <Route path="rfps" element={<ConstructionOnly><Rfps /></ConstructionOnly>} />
                 <Route path="rfps/:id" element={<ConstructionOnly><RfpDetail /></ConstructionOnly>} />
+                <Route path="time-clock" element={<ConstructionOnly><TimeClock /></ConstructionOnly>} />
                 <Route path="audit" element={<ConstructionOnly><AuditLog /></ConstructionOnly>} />
                 <Route path="timeline" element={<ConstructionOnly><Timeline /></ConstructionOnly>} />
                 <Route path="briefing" element={<ConstructionOnly><WeeklyBriefing /></ConstructionOnly>} />
