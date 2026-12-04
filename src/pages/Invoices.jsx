@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient.js";
 import { useAuth } from "../contexts/AuthContext.jsx";
-import { CATEGORY_OPTIONS } from "../lib/categories.js";
+import { categoryChoices } from "../lib/categories.js";
+import { useOrg } from "../contexts/OrgContext.jsx";
+import { formatMiles, loadMileage, money, todayLocal, tripSummary, tripValue } from "../lib/mileage.js";
 import {
   attachInvoicePhotos,
   discardUploadedFiles,
@@ -15,13 +17,18 @@ import { PhotoPicker, PhotoTile } from "../components/PhotoPicker.jsx";
 export default function Invoices() {
   const { projectId } = useParams();
   const { organizationId } = useAuth();
+  const { isBusiness, categories, allCategories, categoriesLoaded } = useOrg();
   const [searchParams] = useSearchParams();
   const preselectedTaskId = searchParams.get("task") || "";
   // Arriving from a category on the Dashboard (?category=MEP) preselects that category on the
-  // new-invoice form and filters the list to it. "__none__" filters to uncategorized invoices.
+  // new-invoice form and filters the list to it. "__none__" filters to uncategorized invoices,
+  // and "__mileage__" (business clients) to mileage trips.
   const categoryParam = searchParams.get("category") || "";
-  const preselectedCategory = CATEGORY_OPTIONS.includes(categoryParam) ? categoryParam : "";
-  const initialFilter = preselectedCategory || (categoryParam === "__none__" ? "__none__" : "");
+  const preselectedCategory = categoryParam && !categoryParam.startsWith("__") ? categoryParam : "";
+  const initialFilter =
+    preselectedCategory || (categoryParam === "__none__" || categoryParam === "__mileage__" ? categoryParam : "");
+  // A business client's expenses default to today's date.
+  const defaultDate = isBusiness ? todayLocal() : "";
 
   const [invoices, setInvoices] = useState(null);
   const [tasks, setTasks] = useState([]);
@@ -36,7 +43,7 @@ export default function Invoices() {
   const [taskId, setTaskId] = useState(preselectedTaskId);
   const [vendorId, setVendorId] = useState("");
   const [amount, setAmount] = useState("");
-  const [invoiceDate, setInvoiceDate] = useState("");
+  const [invoiceDate, setInvoiceDate] = useState(defaultDate);
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState(preselectedCategory);
   const [categoryFilter, setCategoryFilter] = useState(initialFilter);
@@ -52,10 +59,18 @@ export default function Invoices() {
   // Extra photos per invoice (beyond file_path), and whether the extra-photos table exists yet.
   const [extraCounts, setExtraCounts] = useState({});
   const [extraPhotosReady, setExtraPhotosReady] = useState(true);
+  // Business clients: mileage trips shown among the expenses, and the per-year rates.
+  const [trips, setTrips] = useState([]);
+  const [rates, setRates] = useState({});
 
   useEffect(() => {
     load();
-  }, [projectId]);
+  }, [projectId, isBusiness]);
+
+  // A category in the link that isn't one of this client's isn't preselected.
+  useEffect(() => {
+    if (categoriesLoaded && category && !allCategories.some((c) => c.name === category)) setCategory("");
+  }, [categoriesLoaded, allCategories]);
 
   // Free the local previews when leaving the page.
   useEffect(() => () => photosRef.current.forEach((p) => p.url && URL.revokeObjectURL(p.url)), []);
@@ -113,6 +128,15 @@ export default function Invoices() {
 
     const { data: glData } = await supabase.from("gl_mappings").select("vendor_trade,gl_code");
     setGlMappings(Object.fromEntries((glData ?? []).map((g) => [g.vendor_trade, g.gl_code])));
+
+    if (isBusiness) {
+      const mileage = await loadMileage(projectId);
+      setTrips(mileage.trips);
+      setRates(mileage.rates);
+    } else {
+      setTrips([]);
+      setRates({});
+    }
   }
 
   async function handleCreate(e) {
@@ -171,7 +195,7 @@ export default function Invoices() {
     setTaskId("");
     setVendorId("");
     setAmount("");
-    setInvoiceDate("");
+    setInvoiceDate(defaultDate);
     setDescription("");
     setCategory(preselectedCategory);
     clearPhotos();
@@ -281,7 +305,8 @@ export default function Invoices() {
   }
 
   async function handleDelete(invoice) {
-    if (!window.confirm(`Delete this ${invoice.amount ? `$${invoice.amount} ` : ""}invoice? This can't be undone.`)) return;
+    const noun = isBusiness ? "expense" : "invoice";
+    if (!window.confirm(`Delete this ${invoice.amount ? `$${invoice.amount} ` : ""}${noun}? This can't be undone.`)) return;
     // Note every photo first (the extra-photo rows go with the invoice), delete the invoice, then
     // its files, so a failed delete never leaves an invoice pointing at missing photos.
     const extras = await extraPhotoPaths([invoice.id]);
@@ -312,18 +337,35 @@ export default function Invoices() {
   const visibleInvoices = (invoices ?? []).filter((inv) => {
     if (!categoryFilter) return true;
     if (categoryFilter === "__none__") return !inv.category;
+    if (categoryFilter === "__mileage__") return false;
     return inv.category === categoryFilter;
   });
   const visibleTotal = visibleInvoices.reduce((sum, inv) => sum + Number(inv.amount), 0);
+  const visibleTrips = !categoryFilter || categoryFilter === "__mileage__" ? trips : [];
+  const tripMiles = visibleTrips.reduce((sum, t) => sum + Number(t.miles), 0);
+  const tripValues = visibleTrips.map((t) => tripValue(t, rates));
+  const tripTotal = tripValues.reduce((sum, v) => sum + (v ?? 0), 0);
+  const unpricedTrips = tripValues.filter((v) => v == null).length;
+  // Every category a filter can pick: the client's list (hidden ones too, for old expenses).
+  const filterCategories = allCategories.map((c) => c.name);
+  const hasRows = (invoices?.length ?? 0) > 0 || trips.length > 0;
+  // Expenses and trips together, newest first (undated expenses first, as before).
+  const rows = [
+    ...visibleInvoices.map((inv) => ({ key: inv.id, date: inv.invoice_date, inv })),
+    ...visibleTrips.map((trip) => ({ key: `trip-${trip.id}`, date: trip.trip_date, trip })),
+  ];
+  if (isBusiness) rows.sort((a, b) => (b.date ?? "9999-12-31").localeCompare(a.date ?? "9999-12-31"));
 
   return (
     <div>
-      <h1>Invoices</h1>
+      <h1>{isBusiness ? "Expenses" : "Invoices"}</h1>
 
       <form onSubmit={handleCreate} className="task-form quick-add" style={{ marginBottom: 28 }}>
         <h3 style={{ margin: "0 0 4px" }}>Add an expense</h3>
         <p className="task-meta" style={{ margin: "0 0 8px" }}>
-          Snap the invoice, enter the total, pick a category. Line items can be added later.
+          {isBusiness
+            ? "Snap the receipt or invoice, enter the total, pick a category."
+            : "Snap the invoice, enter the total, pick a category. Line items can be added later."}
         </p>
 
         <PhotoPicker onPick={addPhotos} hasPhotos={photos.length > 0} disabled={submitting} />
@@ -364,13 +406,24 @@ export default function Invoices() {
         <label htmlFor="inv-category">Category</label>
         <select id="inv-category" required value={category} onChange={(e) => setCategory(e.target.value)}>
           <option value="">— Pick a category —</option>
-          {CATEGORY_OPTIONS.map((c) => (
+          {categoryChoices(categories, category).map((c) => (
             <option key={c} value={c}>
               {c}
             </option>
           ))}
         </select>
 
+        {isBusiness && (
+          <>
+            <label htmlFor="inv-date">Date</label>
+            <input id="inv-date" type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} />
+
+            <label htmlFor="inv-desc">Description (optional)</label>
+            <input id="inv-desc" value={description} onChange={(e) => setDescription(e.target.value)} />
+          </>
+        )}
+
+        {!isBusiness && (
         <details className="more-details">
           <summary>More details (optional)</summary>
 
@@ -400,6 +453,7 @@ export default function Invoices() {
           <label htmlFor="inv-desc">Description</label>
           <input id="inv-desc" value={description} onChange={(e) => setDescription(e.target.value)} />
         </details>
+        )}
 
         {error && <p className="auth-error">{error}</p>}
 
@@ -412,7 +466,9 @@ export default function Invoices() {
           <p className="task-meta" style={{ margin: "8px 0 0" }}>
             Saved ${Number(justSaved.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}
             {justSaved.category ? ` to ${justSaved.category}` : ""}.{" "}
-            <Link to={`/projects/${projectId}/invoices/${justSaved.id}`}>Open it to add line items</Link>
+            <Link to={`/projects/${projectId}/invoices/${justSaved.id}`}>
+              {isBusiness ? "Open it" : "Open it to add line items"}
+            </Link>
           </p>
         )}
       </form>
@@ -437,38 +493,54 @@ export default function Invoices() {
         </div>
       )}
 
-      {invoices && invoices.length > 0 && (
+      {invoices && hasRows && (
         <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", margin: "0 0 12px" }}>
           <label htmlFor="inv-filter" style={{ margin: 0 }}>
             Show
           </label>
           <select id="inv-filter" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
-            <option value="">All categories</option>
-            {CATEGORY_OPTIONS.map((c) => (
+            <option value="">{isBusiness ? "Everything" : "All categories"}</option>
+            {categoryChoices(filterCategories, categoryFilter.startsWith("__") ? "" : categoryFilter).map((c) => (
               <option key={c} value={c}>
                 {c}
               </option>
             ))}
             <option value="__none__">Uncategorized</option>
+            {isBusiness && <option value="__mileage__">Mileage</option>}
           </select>
           <span className="task-meta">
-            {visibleInvoices.length} invoice{visibleInvoices.length === 1 ? "" : "s"}, $
-            {visibleTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            {(!isBusiness || categoryFilter !== "__mileage__") && (
+              <>
+                {visibleInvoices.length} {isBusiness ? "expense" : "invoice"}
+                {visibleInvoices.length === 1 ? "" : "s"}, {money(visibleTotal)}
+              </>
+            )}
+            {isBusiness && visibleTrips.length > 0 && (
+              <>
+                {categoryFilter === "__mileage__" ? "" : " · "}
+                {visibleTrips.length} trip{visibleTrips.length === 1 ? "" : "s"}, {formatMiles(tripMiles)} mi
+                {tripTotal > 0 ? `, ${money(tripTotal)}` : ""}
+                {unpricedTrips > 0 ? ` (${unpricedTrips} with no mileage rate set)` : ""}
+              </>
+            )}
+            {isBusiness && categoryFilter === "__mileage__" && visibleTrips.length === 0 && "No trips yet"}
           </span>
         </div>
       )}
 
       {!invoices && !error && <p>Loading…</p>}
-      {invoices && invoices.length === 0 && <p className="task-meta">No invoices yet — add one above.</p>}
+      {invoices && !hasRows && (
+        <p className="task-meta">No {isBusiness ? "expenses" : "invoices"} yet — add one above.</p>
+      )}
 
-      {invoices && invoices.length > 0 && (
+      {invoices && hasRows && (
         <table className="task-table">
           <thead>
             <tr>
               <th>Date</th>
               <th>Amount</th>
-              <th>Vendor</th>
-              <th>Task</th>
+              {!isBusiness && <th>Vendor</th>}
+              {!isBusiness && <th>Task</th>}
               <th>Category</th>
               <th>Description</th>
               <th>File</th>
@@ -476,7 +548,22 @@ export default function Invoices() {
             </tr>
           </thead>
           <tbody>
-            {visibleInvoices.map((inv) => {
+            {rows.map(({ inv, trip }) => {
+              if (trip) {
+                const value = tripValue(trip, rates);
+                return (
+                  <tr key={`trip-${trip.id}`} className="mileage-row">
+                    <td data-label="Date">{trip.trip_date}</td>
+                    <td data-label="Amount">{value == null ? "—" : money(value)}</td>
+                    <td data-label="Category">Mileage</td>
+                    <td data-label="Description">{tripSummary(trip)}</td>
+                    <td data-label="File">—</td>
+                    <td style={{ whiteSpace: "nowrap" }}>
+                      <Link to={`/projects/${projectId}/mileage`}>Open mileage</Link>
+                    </td>
+                  </tr>
+                );
+              }
               const draft = editing[inv.id];
               if (draft) {
                 return (
@@ -498,6 +585,7 @@ export default function Invoices() {
                         style={{ width: 90 }}
                       />
                     </td>
+                    {!isBusiness && (
                     <td data-label="Vendor">
                       <select value={draft.vendor_id} onChange={(e) => updateEditField(inv.id, "vendor_id", e.target.value)}>
                         <option value="">— None —</option>
@@ -508,6 +596,8 @@ export default function Invoices() {
                         ))}
                       </select>
                     </td>
+                    )}
+                    {!isBusiness && (
                     <td data-label="Task">
                       <select value={draft.task_id} onChange={(e) => updateEditField(inv.id, "task_id", e.target.value)}>
                         <option value="">— None —</option>
@@ -518,10 +608,11 @@ export default function Invoices() {
                         ))}
                       </select>
                     </td>
+                    )}
                     <td data-label="Category">
                       <select value={draft.category} onChange={(e) => updateEditField(inv.id, "category", e.target.value)}>
                         <option value="">— None —</option>
-                        {CATEGORY_OPTIONS.map((c) => (
+                        {categoryChoices(categories, draft.category).map((c) => (
                           <option key={c} value={c}>
                             {c}
                           </option>
@@ -550,8 +641,8 @@ export default function Invoices() {
                 <tr key={inv.id}>
                   <td data-label="Date">{inv.invoice_date}</td>
                   <td data-label="Amount">${Number(inv.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
-                  <td data-label="Vendor">{inv.vendors?.name ?? "—"}</td>
-                  <td data-label="Task">{inv.tasks?.title ?? "—"}</td>
+                  {!isBusiness && <td data-label="Vendor">{inv.vendors?.name ?? "—"}</td>}
+                  {!isBusiness && <td data-label="Task">{inv.tasks?.title ?? "—"}</td>}
                   <td data-label="Category">{inv.category ?? "—"}</td>
                   <td data-label="Description">{inv.description}</td>
                   <td data-label="File">

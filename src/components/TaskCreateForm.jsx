@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabaseClient.js";
-import { CATEGORY_OPTIONS } from "../lib/categories.js";
 import { useAuth } from "../contexts/AuthContext.jsx";
+import { useOrg } from "../contexts/OrgContext.jsx";
 
 export default function TaskCreateForm({ projectId, existingTasks, onCreated, onCancel }) {
   // Cost estimates are budget numbers, so only admins see or set them.
   const { isAdmin } = useAuth();
+  const { categories } = useOrg();
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("");
   const [startDate, setStartDate] = useState("");
@@ -84,7 +85,7 @@ export default function TaskCreateForm({ projectId, existingTasks, onCreated, on
       <label htmlFor="category">Category</label>
       <select id="category" value={category} onChange={(e) => setCategory(e.target.value)}>
         <option value="">— None —</option>
-        {CATEGORY_OPTIONS.map((c) => (
+        {categories.map((c) => (
           <option key={c} value={c}>
             {c}
           </option>
