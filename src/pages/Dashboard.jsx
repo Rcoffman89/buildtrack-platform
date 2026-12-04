@@ -4,7 +4,7 @@ import { supabase } from "../lib/supabaseClient.js";
 import StatusPill from "../components/StatusPill.jsx";
 import TaskCreateForm from "../components/TaskCreateForm.jsx";
 import { useAuth } from "../contexts/AuthContext.jsx";
-import { CATEGORY_OPTIONS } from "../lib/categories.js";
+import { useOrg } from "../contexts/OrgContext.jsx";
 
 const UNCATEGORIZED = "Uncategorized";
 
@@ -17,6 +17,7 @@ const STATUS_FILTERS = ["All", "Not Started", "In Progress", "Complete", "Blocke
 export default function Dashboard() {
   const { projectId } = useParams();
   const { isAdmin } = useAuth();
+  const { allCategories } = useOrg();
   const [tasks, setTasks] = useState(null);
   const [filter, setFilter] = useState("All");
   const [error, setError] = useState("");
@@ -126,6 +127,15 @@ export default function Dashboard() {
   // Admin table: Category, Target, Actual, progress bar, edit button. Member table: Category, Actual.
   const categoryColumns = isAdmin ? 5 : 2;
 
+  // The client's categories in its own order. A hidden category still shows while it has
+  // spend or a target, so no money drops out of the breakdown.
+  const listedCategories = allCategories
+    .filter((c) => !c.hidden || categoryActuals[c.name] || categoryTargets[c.name])
+    .map((c) => c.name);
+  for (const cat of [...Object.keys(categoryActuals), ...Object.keys(categoryTargets)]) {
+    if (cat !== UNCATEGORIZED && !listedCategories.includes(cat)) listedCategories.push(cat);
+  }
+
   return (
     <div>
       <div className="dash-header">
@@ -185,7 +195,7 @@ export default function Dashboard() {
             </tr>
           </thead>
           <tbody>
-            {[...CATEGORY_OPTIONS, ...(categoryInvoices[UNCATEGORIZED] ? [UNCATEGORIZED] : [])].map((cat) => {
+            {[...listedCategories, ...(categoryInvoices[UNCATEGORIZED] ? [UNCATEGORIZED] : [])].map((cat) => {
               const target = categoryTargets[cat];
               const actual = categoryActuals[cat] || 0;
               const pct = target ? Math.min((actual / Number(target)) * 100, 100) : 0;

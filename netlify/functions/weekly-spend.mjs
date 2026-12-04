@@ -3,7 +3,8 @@ import { createClient } from "@supabase/supabase-js";
 // Monday-morning spend update: for each active project, total spend so far and spend by budget
 // category, plus what was spent in the past week (expenses dated in the 7 days before the send,
 // i.e. last Monday through Sunday). No budget or target numbers (Ryan's call). Sent with the same Resend setup the RFP
-// invites use.
+// invites use. Construction clients only: business clients (organizations.kind = 'business',
+// migration 0020) are never in it.
 //
 // Netlify environment variables:
 //   WEEKLY_SPEND_RECIPIENTS  required, comma-separated email addresses
@@ -14,6 +15,8 @@ import { createClient } from "@supabase/supabase-js";
 // Schedule: 11:00 UTC Mondays = 6 AM Eastern in winter, 7 AM in summer. Netlify can also run it
 // on demand from the Functions page ("Run now") to test.
 
+// Category order before migration 0020. After it, each client's order comes from
+// spend_categories.
 const CATEGORY_ORDER = [
   "Design",
   "Approvals/Permits",
@@ -50,7 +53,7 @@ function easternDate(days = 0) {
   return d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 }
 
-function projectSection(project, invoices, siteUrl, weekStart, weekEnd) {
+function projectSection(project, invoices, siteUrl, weekStart, weekEnd, categoryOrder) {
   const byCat = {};
   const weekByCat = {};
   for (const inv of invoices) {
@@ -62,7 +65,11 @@ function projectSection(project, invoices, siteUrl, weekStart, weekEnd) {
   }
   const totalSpent = invoices.reduce((s, i) => s + Number(i.amount), 0);
   const weekSpent = Object.values(weekByCat).reduce((s, v) => s + v, 0);
-  const cats = [...CATEGORY_ORDER, "Uncategorized"].filter((c) => byCat[c] || weekByCat[c]);
+  // The client's own order, then any category not on its list (none expected), then Uncategorized.
+  const extras = Object.keys(byCat)
+    .filter((c) => c !== "Uncategorized" && !categoryOrder.includes(c))
+    .sort();
+  const cats = [...categoryOrder, ...extras, "Uncategorized"].filter((c) => byCat[c] || weekByCat[c]);
   const catRows = cats
     .map(
       (c) =>
@@ -115,10 +122,35 @@ export default async () => {
     }
     if (demoOrg) projectQuery = projectQuery.or(`organization_id.is.null,organization_id.neq.${demoOrg.id}`);
   }
-  const { data: projects, error: projErr } = await projectQuery;
+  const { data: allProjects, error: projErr } = await projectQuery;
   if (projErr) {
     console.error("weekly-spend: projects query failed", projErr.message);
     return;
+  }
+
+  // Leave out business clients. Before migration 0020 there's no kind column and every client
+  // is a construction client.
+  const { data: businessOrgs, error: kindErr } = await admin.from("organizations").select("id").eq("kind", "business");
+  if (kindErr && kindErr.code !== "42703") {
+    console.error("weekly-spend: organization kind lookup failed", kindErr.message);
+    return;
+  }
+  const businessIds = new Set((businessOrgs ?? []).map((o) => o.id));
+  const projects = (allProjects ?? []).filter((p) => !businessIds.has(p.organization_id));
+
+  // Each client's category order (spend_categories, migration 0020); the fixed order before it.
+  const orgIds = [...new Set(projects.map((p) => p.organization_id).filter(Boolean))];
+  const orderByOrg = {};
+  if (orgIds.length) {
+    const { data: catRows, error: catErr } = await admin
+      .from("spend_categories")
+      .select("organization_id,name,sort_order")
+      .in("organization_id", orgIds)
+      .order("sort_order")
+      .order("name");
+    if (!catErr) {
+      for (const row of catRows ?? []) (orderByOrg[row.organization_id] ??= []).push(row.name);
+    }
   }
 
   // Past week = the 7 days before today (Eastern): last Monday through Sunday on a Monday send.
@@ -130,7 +162,8 @@ export default async () => {
     const { data: invoices } = await admin.from("invoices").select("amount,category,invoice_date").eq("project_id", project.id);
     // Skip projects with no spend yet: nothing to report.
     if (!(invoices ?? []).length) continue;
-    sections.push(projectSection(project, invoices, siteUrl, weekStart, weekEnd));
+    const categoryOrder = orderByOrg[project.organization_id] ?? CATEGORY_ORDER;
+    sections.push(projectSection(project, invoices, siteUrl, weekStart, weekEnd, categoryOrder));
   }
   if (!sections.length) {
     console.log("weekly-spend: no projects with spend yet, nothing sent");

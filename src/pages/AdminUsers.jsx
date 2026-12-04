@@ -46,7 +46,17 @@ export default function AdminUsers() {
       setStatus(`Error: ${body.error}`);
       return;
     }
-    setStatus(`Invited ${body.email} as ${body.role}. They'll get an email to set their password.`);
+    if (!body.success) {
+      setStatus(body.warning || "Something went wrong with the invite.");
+      loadUsers();
+      return;
+    }
+    const where = body.organizationName ? ` to ${body.organizationName}` : "";
+    const elsewhere = body.otherOrganization ? " That's a different account from yours, so they won't show in this list." : "";
+    const warning = body.warning ? ` ${body.warning}` : "";
+    setStatus(
+      `Invited ${body.email}${where} as ${body.role}. They'll get an email to set their password.${elsewhere}${warning}`
+    );
     setEmail("");
     setRole("member");
     loadUsers();

@@ -5,7 +5,8 @@ import { logAudit } from "../lib/audit.js";
 import { recomputeProjectSchedule } from "../lib/scheduling.js";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import StatusPill from "../components/StatusPill.jsx";
-import { CATEGORY_OPTIONS } from "../lib/categories.js";
+import { categoryChoices } from "../lib/categories.js";
+import { useOrg } from "../contexts/OrgContext.jsx";
 
 const STATUS_OPTIONS = ["Not Started", "In Progress", "Complete", "Blocked"];
 
@@ -14,6 +15,7 @@ export default function TaskDetail() {
   const navigate = useNavigate();
   // Cost estimates are budget numbers, so only admins see or change them.
   const { organizationId, isAdmin } = useAuth();
+  const { categories } = useOrg();
   const [task, setTask] = useState(null);
   const [predecessors, setPredecessors] = useState([]);
   const [dependents, setDependents] = useState([]);
@@ -360,7 +362,7 @@ export default function TaskDetail() {
           onChange={(e) => setForm({ ...form, category: e.target.value || null })}
         >
           <option value="">— None —</option>
-          {CATEGORY_OPTIONS.map((c) => (
+          {categoryChoices(categories, form.category).map((c) => (
             <option key={c} value={c}>
               {c}
             </option>

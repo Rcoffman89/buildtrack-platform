@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient.js";
 import { useAuth } from "../contexts/AuthContext.jsx";
-import { CATEGORY_OPTIONS } from "../lib/categories.js";
+import { categoryChoices } from "../lib/categories.js";
+import { useOrg } from "../contexts/OrgContext.jsx";
 import {
   attachInvoicePhotos,
   isMissingTableError,
@@ -23,6 +24,7 @@ const EMPTY_LINE = { description: "", quantity: "", unit_price: "", amount: "" }
 export default function InvoiceDetail() {
   const { projectId, invoiceId } = useParams();
   const { organizationId } = useAuth();
+  const { categories, isBusiness } = useOrg();
 
   const [invoice, setInvoice] = useState(null);
   // Every photo on the invoice, first one first: { id, file_path, url }.
@@ -185,7 +187,7 @@ export default function InvoiceDetail() {
   return (
     <div>
       <Link to={`/projects/${projectId}/invoices`} className="back-link">
-        ← All invoices
+        {isBusiness ? "← All expenses" : "← All invoices"}
       </Link>
 
       <div className="invoice-detail-head">
@@ -193,7 +195,7 @@ export default function InvoiceDetail() {
           <h1 style={{ marginBottom: 4 }}>{money(invoice.amount)}</h1>
           <p className="task-meta" style={{ margin: 0 }}>
             {[invoice.vendors?.name, invoice.invoice_date, invoice.tasks?.title].filter(Boolean).join(" · ") ||
-              "No vendor or date yet"}
+              (isBusiness ? "No date yet" : "No vendor or date yet")}
           </p>
           {invoice.description && <p style={{ margin: "6px 0 0" }}>{invoice.description}</p>}
         </div>
@@ -203,7 +205,7 @@ export default function InvoiceDetail() {
           </label>
           <select id="detail-category" value={category} onChange={(e) => handleCategoryChange(e.target.value)}>
             <option value="">— None —</option>
-            {CATEGORY_OPTIONS.map((c) => (
+            {categoryChoices(categories, category).map((c) => (
               <option key={c} value={c}>
                 {c}
               </option>

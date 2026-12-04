@@ -1484,3 +1484,185 @@ label {
     padding: 6px 0;
   }
 }
+
+/* Client branding (migration 0020): optional logo beside the title in the header. */
+.app-nav-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.app-nav-logo {
+  height: 32px;
+  width: auto;
+  max-width: 140px;
+  object-fit: contain;
+}
+
+/* Business clients: home page, reminders, mileage and settings. */
+.secondary-btn {
+  background: none;
+  color: var(--accent);
+  border: 1px solid var(--line);
+}
+
+.danger-btn {
+  background: none;
+  color: var(--blocked-fg);
+  border: 1px solid var(--blocked-fg);
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13.5px;
+}
+
+.business-tiles {
+  margin-bottom: 24px;
+}
+
+.business-tiles a.stat-tile {
+  text-decoration: none;
+  color: inherit;
+}
+
+.business-section {
+  margin-bottom: 32px;
+}
+
+.business-section h2,
+.settings-section h2 {
+  font-size: 19px;
+  margin: 0 0 10px;
+}
+
+.reminder-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.reminder-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.reminder-item.soon {
+  border-left: 4px solid var(--accent);
+}
+
+.reminder-item.overdue {
+  border-left: 4px solid var(--blocked-fg);
+}
+
+.reminder-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.reminder-notes {
+  white-space: pre-wrap;
+}
+
+.reminder-actions {
+  display: flex;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.reminder-list.done .reminder-item {
+  opacity: 0.75;
+}
+
+.reminder-form {
+  margin-bottom: 12px;
+}
+
+.reminder-form-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.total-row td {
+  font-weight: 600;
+}
+
+.settings-section {
+  margin: 28px 0;
+}
+
+.color-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.color-row input[type="color"] {
+  width: 44px;
+  height: 32px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+}
+
+.logo-preview img {
+  max-height: 64px;
+  max-width: 240px;
+  object-fit: contain;
+  margin: 6px 0 10px;
+}
+
+.file-btn {
+  display: inline-block;
+  margin-top: 6px;
+}
+
+.button-like {
+  display: inline-block;
+  cursor: pointer;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border-radius: 6px;
+  padding: 8px 16px;
+  font-size: 15px;
+}
+
+.inline-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.inline-form button {
+  margin-top: 0;
+}
+
+.settings-categories .hidden-category td:first-child {
+  opacity: 0.6;
+}
+
+@media (max-width: 640px) {
+  .reminder-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

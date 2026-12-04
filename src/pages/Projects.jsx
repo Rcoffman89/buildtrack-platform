@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient.js";
 import { computeProjectRisk } from "../lib/scheduling.js";
 import { useAuth } from "../contexts/AuthContext.jsx";
+import { useOrg } from "../contexts/OrgContext.jsx";
 import StatusPill from "../components/StatusPill.jsx";
 
 const STATUS_CLASS = {
@@ -20,6 +21,7 @@ const TILE_FILTERS = {
 
 export default function Projects() {
   const { isAdmin, organizationId } = useAuth();
+  const { isBusiness } = useOrg();
   const [projects, setProjects] = useState(null);
   const [riskCounts, setRiskCounts] = useState({});
   const [error, setError] = useState("");
@@ -46,6 +48,8 @@ export default function Projects() {
       return;
     }
     setProjects(data);
+    // Business clients have no schedules, so there's no risk to work out.
+    if (isBusiness) return;
 
     // Critical-path float is per-project — run it once per project and collect just the count.
     // Each project's risk calc is isolated so one failing project can't zero out every card.
@@ -107,6 +111,26 @@ export default function Projects() {
 
   if (error) return <p className="auth-error">{error}</p>;
   if (!projects) return <p>Loading…</p>;
+
+  // A business client goes straight to its workspace (it normally has just one).
+  if (isBusiness) {
+    if (projects.length === 1) return <Navigate to={`/projects/${projects[0].id}`} replace />;
+    return (
+      <div>
+        <h1>Workspaces</h1>
+        {projects.length === 0 && <p className="task-meta">No workspace has been set up for this account yet.</p>}
+        <div className="project-cards">
+          {projects.map((p) => (
+            <Link to={`/projects/${p.id}`} className="project-card" key={p.id}>
+              <div className="project-card-head">
+                <h3>{p.name}</h3>
+              </div>
+            </Link>
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   const activeJobs = projects.filter(TILE_FILTERS.active).length;
   const onTrack = projects.filter(TILE_FILTERS.onTrack).length;

@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext.jsx";
+import { useOrg } from "../contexts/OrgContext.jsx";
 import NotificationBell from "./NotificationBell.jsx";
 
 export default function Layout() {
   const { user, isAdmin, signOut } = useAuth();
+  const { orgLoading, isBusiness, brandTitle, logoUrl } = useOrg();
   const [navOpen, setNavOpen] = useState(false);
   const location = useLocation();
 
@@ -14,24 +16,55 @@ export default function Layout() {
     setNavOpen(false);
   }, [location.pathname]);
 
+  // Until the user's client has loaded, show a plain header and no page, so nobody sees
+  // another client's links or look for a moment.
+  if (orgLoading) {
+    return (
+      <div className="app-shell">
+        <header className="app-nav">
+          <div className="app-nav-brand" />
+        </header>
+        <main className="app-content">
+          <p>Loading…</p>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell">
       <header className="app-nav">
-        <div className="app-nav-brand">BuildTrack</div>
+        <div className="app-nav-brand">
+          {logoUrl && <img className="app-nav-logo" src={logoUrl} alt="" />}
+          <span>{brandTitle}</span>
+        </div>
         <button className="nav-toggle" onClick={() => setNavOpen((v) => !v)} aria-label="Toggle navigation">
           {navOpen ? "✕" : "☰"}
         </button>
         <nav className={navOpen ? "open" : ""}>
-          <NavLink to="/" end>
-            Projects
-          </NavLink>
-          <NavLink to="/briefing">Weekly Briefing</NavLink>
-          <NavLink to="/vendors">Vendors</NavLink>
-          <NavLink to="/gl-codes">GL Codes</NavLink>
-          {isAdmin && <NavLink to="/admin/users">Manage Users</NavLink>}
+          {isBusiness ? (
+            <>
+              <NavLink to="/" end>
+                Home
+              </NavLink>
+              {isAdmin && <NavLink to="/settings">Settings</NavLink>}
+              {isAdmin && <NavLink to="/admin/users">Manage Users</NavLink>}
+            </>
+          ) : (
+            <>
+              <NavLink to="/" end>
+                Projects
+              </NavLink>
+              <NavLink to="/briefing">Weekly Briefing</NavLink>
+              <NavLink to="/vendors">Vendors</NavLink>
+              <NavLink to="/gl-codes">GL Codes</NavLink>
+              {isAdmin && <NavLink to="/admin/users">Manage Users</NavLink>}
+              {isAdmin && <NavLink to="/settings">Settings</NavLink>}
+            </>
+          )}
         </nav>
         <div className="app-nav-user">
-          <NotificationBell />
+          {!isBusiness && <NotificationBell />}
           <span>{user?.email}</span>
           <button onClick={signOut}>Sign out</button>
         </div>
