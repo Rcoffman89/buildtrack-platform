@@ -19,6 +19,8 @@ import GlCodes from "./pages/GlCodes.jsx";
 import Rfps from "./pages/Rfps.jsx";
 import RfpDetail from "./pages/RfpDetail.jsx";
 import VendorBid from "./pages/VendorBid.jsx";
+import ClockIn from "./pages/ClockIn.jsx";
+import TimeClock from "./pages/TimeClock.jsx";
 
 export default function App() {
   return (
@@ -28,6 +30,7 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/set-password" element={<SetPassword />} />
           <Route path="/bid/:token" element={<VendorBid />} />
+          <Route path="/clock/:token" element={<ClockIn />} />
           <Route
             path="/"
             element={
@@ -48,6 +51,7 @@ export default function App() {
               <Route path="invoices/:invoiceId" element={<InvoiceDetail />} />
               <Route path="rfps" element={<Rfps />} />
               <Route path="rfps/:id" element={<RfpDetail />} />
+              <Route path="time-clock" element={<TimeClock />} />
               <Route path="audit" element={<AuditLog />} />
               <Route path="timeline" element={<Timeline />} />
               <Route path="briefing" element={<WeeklyBriefing />} />
