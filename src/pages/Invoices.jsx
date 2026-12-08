@@ -17,7 +17,7 @@ import { PhotoPicker, PhotoTile } from "../components/PhotoPicker.jsx";
 export default function Invoices() {
   const { projectId } = useParams();
   const { organizationId } = useAuth();
-  const { isBusiness, categories, allCategories, categoriesLoaded } = useOrg();
+  const { isBusiness, categories, allCategories, categoriesLoaded, timeClockCategory } = useOrg();
   const [searchParams] = useSearchParams();
   const preselectedTaskId = searchParams.get("task") || "";
   // Arriving from a category on the Dashboard (?category=MEP) preselects that category on the
@@ -412,6 +412,12 @@ export default function Invoices() {
             </option>
           ))}
         </select>
+        {timeClockCategory && category === timeClockCategory && (
+          <p className="task-meta" style={{ margin: "4px 0 8px" }}>
+            Helper pay from the time clock is added to {timeClockCategory} automatically. Only enter labor here that
+            isn't on the time clock, so nothing is counted twice.
+          </p>
+        )}
 
         {isBusiness && (
           <>

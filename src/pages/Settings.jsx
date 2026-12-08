@@ -269,6 +269,7 @@ function CategoriesSection() {
                   ) : (
                     <>
                       {cat.name}
+                      {cat.time_clock_feed && <span className="task-meta"> (time clock pay adds here)</span>}
                       {cat.hidden && <span className="task-meta"> (hidden)</span>}
                     </>
                   )}
