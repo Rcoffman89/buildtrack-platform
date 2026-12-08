@@ -7,6 +7,7 @@ import { useAuth } from "../contexts/AuthContext.jsx";
 import { useOrg } from "../contexts/OrgContext.jsx";
 import { laborTotals, loadLaborWeeks } from "../lib/laborCost.js";
 import { weekLabel } from "../lib/timeClock.js";
+import { commitmentsByCategory, commitmentTotals, isoDate, loadCommitments, upcomingPayments } from "../lib/commitments.js";
 
 const UNCATEGORIZED = "Uncategorized";
 
@@ -30,6 +31,8 @@ export default function Dashboard() {
   const [categoryInvoices, setCategoryInvoices] = useState({});
   // Helper pay from the time clock, per pay week (null until loaded, or before migration 0023).
   const [laborWeeks, setLaborWeeks] = useState(null);
+  // Signed contracts (admins only, null before migration 0024). Never counted as spend.
+  const [commitments, setCommitments] = useState(null);
   const [openCategory, setOpenCategory] = useState(null);
   const [editingCategory, setEditingCategory] = useState(null);
   const [categoryInput, setCategoryInput] = useState("");
@@ -82,6 +85,7 @@ export default function Dashboard() {
 
     if (!isAdmin) {
       setCategoryTargets({});
+      setCommitments(null);
       return;
     }
     const { data: categoryBudgetData } = await supabase
@@ -90,6 +94,10 @@ export default function Dashboard() {
       .eq("project_id", projectId);
     if (seq !== loadSeq.current) return;
     setCategoryTargets(Object.fromEntries((categoryBudgetData ?? []).map((c) => [c.category, c.target_amount])));
+
+    const commitmentList = await loadCommitments(supabase, projectId);
+    if (seq !== loadSeq.current) return;
+    setCommitments(commitmentList);
   }
 
   async function handleSaveCategoryTarget(category) {
@@ -141,15 +149,23 @@ export default function Dashboard() {
   const totalActual = actualCost + laborPay;
   const actualOf = (cat) => (categoryActuals[cat] || 0) + (cat === timeClockCategory ? laborPay : 0);
 
-  // Admin table: Category, Target, Actual, progress bar, edit button. Member table: Category, Actual.
-  const categoryColumns = isAdmin ? 5 : 2;
+  // Contracts: what's signed and still owed, per category. Shown next to the budget, never added
+  // to Actual. Remaining = Target - Actual - still owed on open contracts.
+  const showCommitments = isAdmin && !!commitments;
+  const committedBy = showCommitments ? commitmentsByCategory(commitments) : {};
+  const contractTotals = showCommitments ? commitmentTotals(commitments, isoDate(new Date())) : null;
+  const nextPayments = showCommitments ? upcomingPayments(commitments).slice(0, 3) : [];
+
+  // Admin table: Category, Target, [Committed], Actual, [Remaining], progress bar, edit button.
+  // Member table: Category, Actual.
+  const categoryColumns = isAdmin ? (showCommitments ? 7 : 5) : 2;
 
   // The client's categories in its own order. A hidden category still shows while it has
   // spend or a target, so no money drops out of the breakdown.
   const listedCategories = allCategories
-    .filter((c) => !c.hidden || actualOf(c.name) || categoryTargets[c.name])
+    .filter((c) => !c.hidden || actualOf(c.name) || categoryTargets[c.name] || committedBy[c.name])
     .map((c) => c.name);
-  for (const cat of [...Object.keys(categoryActuals), ...Object.keys(categoryTargets)]) {
+  for (const cat of [...Object.keys(categoryActuals), ...Object.keys(categoryTargets), ...Object.keys(committedBy)]) {
     if (cat !== UNCATEGORIZED && !listedCategories.includes(cat)) listedCategories.push(cat);
   }
 
@@ -185,6 +201,12 @@ export default function Dashboard() {
                 }}
               />
             </div>
+            {contractTotals && contractTotals.owed > 0 && (
+              <p className="task-meta" style={{ margin: "6px 0 0" }}>
+                Plus {money(contractTotals.owed)} still owed on signed contracts, which leaves{" "}
+                {money(Number(targetBudget) - totalActual - contractTotals.owed)} of the budget uncommitted.
+              </p>
+            )}
           </>
         ) : isAdmin ? (
           <p className="task-meta">
@@ -198,6 +220,32 @@ export default function Dashboard() {
         )}
       </div>
 
+      {showCommitments && contractTotals.count > 0 && (
+        <div className="budget-card upcoming-card">
+          <div className="budget-card-row">
+            <span>
+              {money(contractTotals.owed)} still owed on {contractTotals.count} signed{" "}
+              {contractTotals.count === 1 ? "contract" : "contracts"}
+            </span>
+            <Link to={`/projects/${projectId}/commitments`}>Contracts &amp; payments</Link>
+          </div>
+          {nextPayments.length > 0 && (
+            <ul className="upcoming-list">
+              {nextPayments.map((p) => (
+                <li key={p.id}>
+                  <span>{p.due_date ? p.due_date : "Date not set"}</span>
+                  <span>
+                    {p.commitment.vendors?.name ?? p.commitment.title}: {p.label}
+                  </span>
+                  <span>{money(p.amount)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="task-meta" style={{ margin: "6px 0 0" }}>Not counted as spend until the invoice is entered.</p>
+        </div>
+      )}
+
       <div style={{ marginBottom: 20 }}>
         <h3 style={{ margin: "0 0 8px" }}>{isAdmin ? "Budget by Category" : "Spend by Category"}</h3>
 
@@ -206,7 +254,9 @@ export default function Dashboard() {
             <tr>
               <th>Category</th>
               {isAdmin && <th>Target</th>}
+              {showCommitments && <th>Committed</th>}
               <th>Actual</th>
+              {showCommitments && <th>Remaining</th>}
               {isAdmin && <th style={{ minWidth: 140 }}></th>}
               {isAdmin && <th></th>}
             </tr>
@@ -218,6 +268,10 @@ export default function Dashboard() {
               const isLabor = cat === timeClockCategory && !!laborWeeks;
               const pct = target ? Math.min((actual / Number(target)) * 100, 100) : 0;
               const over = target && actual > Number(target);
+              const committed = committedBy[cat];
+              const owed = committed?.owed ?? 0;
+              const owedPct = target ? Math.min((owed / Number(target)) * 100, 100 - pct) : 0;
+              const remaining = target ? Number(target) - actual - owed : null;
               const rows = categoryInvoices[cat] ?? [];
               const isOpen = openCategory === cat;
               const isUncategorized = cat === UNCATEGORIZED;
@@ -254,15 +308,36 @@ export default function Dashboard() {
                     )}
                   </td>
                   )}
+                  {showCommitments && (
+                    <td data-label="Committed">
+                      {committed ? (
+                        <>
+                          {money(committed.committed)}
+                          {owed > 0 && <div className="task-meta">{money(owed)} still owed</div>}
+                        </>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                  )}
                   <td data-label="Actual">{money(actual)}</td>
+                  {showCommitments && (
+                    <td
+                      data-label="Remaining"
+                      style={remaining != null && remaining < 0 ? { color: "var(--blocked-fg)" } : undefined}
+                    >
+                      {remaining != null ? money(remaining) : "—"}
+                    </td>
+                  )}
                   {isAdmin && (
                   <td data-label="Progress">
                     {target && (
-                      <div className="progress-track">
+                      <div className="progress-track progress-stack" title={owed > 0 ? "Spent, then still owed on contracts" : undefined}>
                         <div
                           className="progress-fill"
                           style={{ width: `${pct}%`, background: over ? "var(--blocked-fg)" : undefined }}
                         />
+                        {owedPct > 0 && <div className="progress-owed" style={{ width: `${owedPct}%` }} />}
                       </div>
                     )}
                   </td>
@@ -294,6 +369,35 @@ export default function Dashboard() {
                 {isOpen && (
                   <tr className="category-detail">
                     <td colSpan={categoryColumns}>
+                      {showCommitments && commitments.some((c) => c.open && (c.category || UNCATEGORIZED) === cat) && (
+                        <>
+                          <h4 style={{ margin: "4px 0 6px" }}>Signed contracts (not spend)</h4>
+                          <table className="task-table category-expenses">
+                            <thead>
+                              <tr>
+                                <th>Vendor</th>
+                                <th>Value</th>
+                                <th>Paid</th>
+                                <th>Still owed</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {commitments
+                                .filter((c) => c.open && (c.category || UNCATEGORIZED) === cat)
+                                .map((c) => (
+                                  <tr key={c.id}>
+                                    <td data-label="Vendor">
+                                      <Link to={`/projects/${projectId}/commitments`}>{c.vendors?.name ?? c.title}</Link>
+                                    </td>
+                                    <td data-label="Value">{money(c.contract)}</td>
+                                    <td data-label="Paid">{money(c.paid)}</td>
+                                    <td data-label="Still owed">{money(c.owed)}</td>
+                                  </tr>
+                                ))}
+                            </tbody>
+                          </table>
+                        </>
+                      )}
                       {(() => {
                         // Line-item view: the tasks in this category, each with its estimated
                         // cost (set on the task, admins only) against what has been invoiced to it

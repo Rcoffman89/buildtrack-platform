@@ -1686,3 +1686,55 @@ label {
     align-items: stretch;
   }
 }
+
+/* Contracts and upcoming payments (0024). Owed-on-contract shows as a lighter segment after
+   what's been spent, so the bar reads spent | owed | free. */
+.progress-stack {
+  display: flex;
+}
+
+.progress-stack .progress-fill {
+  border-radius: 0;
+}
+
+.progress-owed {
+  height: 100%;
+  background: var(--accent);
+  opacity: 0.35;
+}
+
+.upcoming-card .budget-card-row {
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.upcoming-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.upcoming-list li {
+  display: grid;
+  grid-template-columns: 110px 1fr auto;
+  gap: 10px;
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.commitment-facts p {
+  margin: 0 0 4px;
+}
+
+@media (max-width: 640px) {
+  .upcoming-list li {
+    grid-template-columns: 1fr auto;
+  }
+  .upcoming-list li span:first-child {
+    grid-column: 1 / -1;
+    color: var(--ink-soft);
+    font-size: 12px;
+  }
+}
