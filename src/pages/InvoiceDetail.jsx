@@ -23,7 +23,7 @@ const EMPTY_LINE = { description: "", quantity: "", unit_price: "", amount: "" }
 
 export default function InvoiceDetail() {
   const { projectId, invoiceId } = useParams();
-  const { organizationId } = useAuth();
+  const { organizationId, isAdmin } = useAuth();
   const { categories, isBusiness } = useOrg();
 
   const [invoice, setInvoice] = useState(null);
@@ -38,10 +38,31 @@ export default function InvoiceDetail() {
   const [uploading, setUploading] = useState("");
   const [notice, setNotice] = useState("");
   const [category, setCategory] = useState("");
+  // Contracts on this project the invoice can be paid against (admins only; null before 0024).
+  const [contracts, setContracts] = useState(null);
 
   useEffect(() => {
     load();
   }, [invoiceId]);
+
+  useEffect(() => {
+    if (!isAdmin || isBusiness) {
+      setContracts(null);
+      return;
+    }
+    let cancelled = false;
+    supabase
+      .from("commitments")
+      .select("id,title,status,vendor_id,vendors(name)")
+      .eq("project_id", projectId)
+      .order("created_at")
+      .then(({ data, error }) => {
+        if (!cancelled) setContracts(error ? null : data ?? []);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, isBusiness, projectId]);
 
   async function load() {
     setError("");
@@ -128,6 +149,12 @@ export default function InvoiceDetail() {
     load();
   }
 
+  async function handleContractChange(value) {
+    const { error } = await supabase.from("invoices").update({ commitment_id: value || null }).eq("id", invoiceId);
+    if (error) setError(error.message);
+    else setInvoice((inv) => ({ ...inv, commitment_id: value || null }));
+  }
+
   async function handleCategoryChange(value) {
     setCategory(value);
     const { error } = await supabase.from("invoices").update({ category: value || null }).eq("id", invoiceId);
@@ -211,6 +238,28 @@ export default function InvoiceDetail() {
               </option>
             ))}
           </select>
+          {contracts && contracts.length > 0 && (
+            <>
+              <label htmlFor="detail-contract" style={{ margin: "10px 0 4px" }}>
+                Paid against contract
+              </label>
+              <select
+                id="detail-contract"
+                value={invoice.commitment_id ?? ""}
+                onChange={(e) => handleContractChange(e.target.value)}
+              >
+                <option value="">— None —</option>
+                {[...contracts]
+                  .filter((c) => c.status === "open" || c.id === invoice.commitment_id)
+                  .sort((a, b) => (b.vendor_id === invoice.vendor_id) - (a.vendor_id === invoice.vendor_id))
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.vendors?.name ? `${c.vendors.name}: ${c.title}` : c.title}
+                    </option>
+                  ))}
+              </select>
+            </>
+          )}
         </div>
       </div>
 

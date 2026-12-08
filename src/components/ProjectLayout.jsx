@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useParams } from "react-router-dom";
 import TimeClockNavLink from "./timeclock/TimeClockNavLink.jsx";
+import AdminNavLink from "./AdminNavLink.jsx";
 import { supabase } from "../lib/supabaseClient.js";
 import { useOrg } from "../contexts/OrgContext.jsx";
 
@@ -70,6 +71,7 @@ export default function ProjectLayout() {
         <NavLink to={`/projects/${projectId}/timeline`}>Timeline</NavLink>
         <NavLink to={`/projects/${projectId}/invoices`}>Invoices</NavLink>
         <NavLink to={`/projects/${projectId}/rfps`}>RFPs</NavLink>
+        <AdminNavLink to={`/projects/${projectId}/commitments`}>Contracts</AdminNavLink>
         <TimeClockNavLink projectId={projectId} />
         <NavLink to={`/projects/${projectId}/audit`}>Audit Log</NavLink>
         <NavLink to={`/projects/${projectId}/briefing`}>Briefing</NavLink>

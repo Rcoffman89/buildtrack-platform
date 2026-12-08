@@ -23,6 +23,7 @@ import RfpDetail from "./pages/RfpDetail.jsx";
 import VendorBid from "./pages/VendorBid.jsx";
 import ClockIn from "./pages/ClockIn.jsx";
 import TimeClock from "./pages/TimeClock.jsx";
+import Commitments from "./pages/Commitments.jsx";
 import BusinessHome from "./pages/BusinessHome.jsx";
 import Mileage from "./pages/Mileage.jsx";
 import Settings from "./pages/Settings.jsx";
@@ -62,6 +63,7 @@ export default function App() {
                 <Route path="rfps" element={<ConstructionOnly><Rfps /></ConstructionOnly>} />
                 <Route path="rfps/:id" element={<ConstructionOnly><RfpDetail /></ConstructionOnly>} />
                 <Route path="time-clock" element={<ConstructionOnly><TimeClock /></ConstructionOnly>} />
+                <Route path="commitments" element={<ConstructionOnly><Commitments /></ConstructionOnly>} />
                 <Route path="audit" element={<ConstructionOnly><AuditLog /></ConstructionOnly>} />
                 <Route path="timeline" element={<ConstructionOnly><Timeline /></ConstructionOnly>} />
                 <Route path="briefing" element={<ConstructionOnly><WeeklyBriefing /></ConstructionOnly>} />

@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { laborPayBetween, laborTotals, loadLaborWeeks } from "../../src/lib/laborCost.js";
+import { commitmentTotals, loadCommitments, upcomingPayments } from "../../src/lib/commitments.js";
 
 // Monday-morning spend update: for each active project, total spend so far and spend by budget
 // category, plus what was spent in the past week (expenses dated in the 7 days before the send,
@@ -8,6 +9,10 @@ import { laborPayBetween, laborTotals, loadLaborWeeks } from "../../src/lib/labo
 // category (General Labor, migration 0023): past week = the pay week that started last Monday.
 // Construction clients only: business clients (organizations.kind = 'business',
 // migration 0020) are never in it.
+//
+// "Coming up" (migration 0024): under each project's spend, what's still owed on signed
+// contracts and the next scheduled payments. It is listed separately and never added to the
+// spend totals. Set WEEKLY_SPEND_CONTRACTS=off in Netlify to leave it out.
 //
 // Netlify environment variables:
 //   WEEKLY_SPEND_RECIPIENTS  required, comma-separated email addresses
@@ -48,6 +53,7 @@ function esc(s) {
 }
 
 const cell = 'style="padding:4px 10px;border-bottom:1px solid #e3e6ea;text-align:left"';
+const MAX_UPCOMING_LINES = 6;
 const cellR = 'style="padding:4px 10px;border-bottom:1px solid #e3e6ea;text-align:right"';
 
 // Eastern-time calendar date (YYYY-MM-DD), shifted by `days`.
@@ -56,7 +62,43 @@ function easternDate(days = 0) {
   return d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 }
 
-function projectSection(project, invoices, siteUrl, weekStart, weekEnd, categoryOrder, labor) {
+function shortDate(d) {
+  if (!d) return "Date not set";
+  const [y, m, day] = d.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, day)).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
+}
+
+// Still owed on open contracts, then the next unpaid payments (soonest first, undated last).
+function contractsSection(commitments, today) {
+  const totals = commitmentTotals(commitments, today);
+  if (!totals.count || totals.owed <= 0) return "";
+  const lines = upcomingPayments(commitments);
+  const rows = lines
+    .slice(0, MAX_UPCOMING_LINES)
+    .map((p) => {
+      const late = p.due_date && p.due_date < today;
+      return `<tr><td ${cell}>${esc(shortDate(p.due_date))}${late ? " (past due)" : ""}</td><td ${cell}>${esc(
+        p.commitment.vendors?.name ?? p.commitment.title,
+      )}</td><td ${cell}>${esc(p.label)}</td><td ${cellR}>${money(p.amount)}</td></tr>`;
+    })
+    .join("");
+  const more =
+    lines.length > MAX_UPCOMING_LINES ? `<p style="margin:0 0 8px;font-size:13px">And ${lines.length - MAX_UPCOMING_LINES} more on the Contracts tab.</p>` : "";
+  return `
+  <h3 style="margin:16px 0 4px;font-size:16px">Coming up on signed contracts</h3>
+  <p style="margin:0 0 8px;font-size:14px">Still owed: <strong>${money(totals.owed)}</strong> on ${totals.count} ${
+    totals.count === 1 ? "contract" : "contracts"
+  }. Not included in the spend above until the invoices come in.</p>
+  ${
+    rows
+      ? `<table style="border-collapse:collapse;font-size:14px;margin-bottom:8px">
+    <tr><th ${cell}>Due</th><th ${cell}>Vendor</th><th ${cell}>Payment</th><th ${cellR}>Amount</th></tr>
+    ${rows}</table>`
+      : ""
+  }${more}`;
+}
+
+function projectSection(project, invoices, siteUrl, weekStart, weekEnd, categoryOrder, labor, contractsHtml = "") {
   const byCat = {};
   const weekByCat = {};
   for (const inv of invoices) {
@@ -90,7 +132,7 @@ function projectSection(project, invoices, siteUrl, weekStart, weekEnd, category
   <p style="margin:0 0 12px;font-size:16px">Total spent so far: <strong>${money(totalSpent)}</strong></p>
   <table style="border-collapse:collapse;font-size:14px;margin-bottom:12px">
     <tr><th ${cell}>Category</th><th ${cellR}>Past week</th><th ${cellR}>Total spent</th></tr>
-    ${catRows}</table>
+    ${catRows}</table>${contractsHtml}
   <p style="margin:0"><a href="${esc(link)}">Open ${esc(project.name)} in BuildTrack</a></p>`;
 }
 
@@ -165,6 +207,8 @@ export default async () => {
   // Past week = the 7 days before today (Eastern): last Monday through Sunday on a Monday send.
   const weekStart = easternDate(-7);
   const weekEnd = easternDate(-1);
+  const today = easternDate(0);
+  const showContracts = (process.env.WEEKLY_SPEND_CONTRACTS || "").toLowerCase() !== "off";
 
   const sections = [];
   for (const project of projects ?? []) {
@@ -177,19 +221,22 @@ export default async () => {
         labor = { category: laborCategory, total: laborTotals(weeks).pay, week: laborPayBetween(weeks, weekStart, weekEnd) };
       }
     }
+    // Signed contracts (migration 0024; null before it, so nothing is added).
+    const commitments = showContracts ? await loadCommitments(admin, project.id) : null;
+    const contractsHtml = commitments ? contractsSection(commitments, today) : "";
     // Skip projects with no spend yet: nothing to report.
-    if (!(invoices ?? []).length && !labor?.total) continue;
+    if (!(invoices ?? []).length && !labor?.total && !contractsHtml) continue;
     const categoryOrder = orderByOrg[project.organization_id] ?? CATEGORY_ORDER;
-    sections.push(projectSection(project, invoices ?? [], siteUrl, weekStart, weekEnd, categoryOrder, labor));
+    sections.push(projectSection(project, invoices ?? [], siteUrl, weekStart, weekEnd, categoryOrder, labor, contractsHtml));
   }
   if (!sections.length) {
     console.log("weekly-spend: no projects with spend yet, nothing sent");
     return;
   }
 
-  const today = new Date().toLocaleDateString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", year: "numeric" });
+  const todayLabel = new Date().toLocaleDateString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", year: "numeric" });
   const html = `<div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;color:#16232f;max-width:720px">
-  <h1 style="font-size:20px;margin:0">Weekly spend update, ${esc(today)}</h1>
+  <h1 style="font-size:20px;margin:0">Weekly spend update, ${esc(todayLabel)}</h1>
   ${sections.join("")}
   </div>`;
 
@@ -199,7 +246,7 @@ export default async () => {
     body: JSON.stringify({
       from: process.env.RESEND_FROM_ADDRESS || "BuildTrack <onboarding@resend.dev>",
       to: recipients,
-      subject: `BuildTrack weekly spend, ${today}`,
+      subject: `BuildTrack weekly spend, ${todayLabel}`,
       html,
     }),
   });
