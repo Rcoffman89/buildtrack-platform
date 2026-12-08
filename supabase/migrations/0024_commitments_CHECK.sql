@@ -11,8 +11,9 @@ select 'column', 'invoices.commitment_id', null
 from information_schema.columns
 where table_schema = 'public' and table_name = 'invoices' and column_name = 'commitment_id';
 
--- 2. Montego Venue contracts. Expect 2 rows:
+-- 2. Montego Venue contracts. Expect 3 rows:
 --    Boccella Precast | Structural          | 392,150.00 | paid 78,430.00 | still owed 313,720.00 | 2 lines, 1 paid
+--    Johnstone Supply | MEP                 |  47,965.91 | paid  5,000.00 | still owed  42,965.91 | 2 lines, 1 paid
 --    TK Elevator      | Long-lead Equipment | 155,000.00 | paid 46,500.00 | still owed 108,500.00 | 3 lines, 1 paid
 --    Each schedule adds up to its contract (schedule = contract).
 select v.name as vendor,
@@ -29,7 +30,7 @@ left join vendors v on v.id = c.vendor_id
 where c.project_id = 'e2dc01f2-c655-48a6-92b9-a69087f2ea9b'
 order by v.name;
 
--- 3. Payment schedule. Expect 5 lines; only the two deposits have a date and an invoice.
+-- 3. Payment schedule. Expect 7 lines; only the three deposits have a date and an invoice.
 select v.name as vendor, p.sort_order, p.label, p.due_date, p.amount, p.invoice_id is not null as paid
 from commitment_payments p
 join commitments c on c.id = p.commitment_id
@@ -39,7 +40,7 @@ order by v.name, p.sort_order;
 
 -- 4. Actual spend is unchanged: Montego Venue invoices still total the same as before 0024
 --    (on Dec 8 before 0024: 41 invoices, $285,703.54, unless more were entered since), and only
---    the two deposit invoices are linked to a contract (linked = 2).
+--    the three deposit invoices are linked to a contract (linked = 3).
 select count(*) as invoices,
        sum(amount) as invoice_total,
        count(*) filter (where commitment_id is not null) as linked

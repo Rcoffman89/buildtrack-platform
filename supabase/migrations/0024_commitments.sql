@@ -18,8 +18,7 @@
 --      The super admin is an admin in every client through the client switcher (0022), so
 --      it's covered. Commitments can't be deleted from the app: set them to Cancelled instead.
 --   6. Renaming a spend category in Settings renames it on commitments too.
---   7. Sets up two contracts on Montego Venue from the signed proposals, linked to the deposit
---      invoices already entered:
+--   7. Sets up three contracts on Montego Venue, linked to the deposit invoices already entered:
 --        - Boccella Precast, Structural: $392,150.00 (signed proposal 120426-10-R1, Dec 7 2026,
 --          tax excluded). 20% deposit $78,430 paid 12/7 (wire). Balance $313,720 is billed
 --          monthly as plank is delivered, net 30. No dates in the proposal.
@@ -27,6 +26,9 @@
 --          signed Dec 4 2026, tax excluded). 30% initial $46,500 paid 12/4 (check). Then 30%
 --          when material is furnished ($46,500) and 40% as progress during installation
 --          ($62,000), 5% retainage. No dates in the proposal.
+--        - Johnstone Supply, MEP: $47,965.91 (order 266-100662765, Oct 23 2026, COD: the order
+--          lines from the order photo Ryan sent Nov 24). $5,000 deposit already entered as an
+--          invoice; balance $42,965.91 due on delivery, no date. Added on Ryan's yes, Dec 8.
 --      Each is added only if that project has no contract with that vendor yet.
 --
 -- To check it: run 0024_commitments_CHECK.sql (read-only).
@@ -312,6 +314,30 @@ begin
     values (inv.organization_id, cid, '30% initial, within 30 days of the signed proposal', '2026-12-04', 46500.00, null, 1),
            (inv.organization_id, cid, '30% when material is furnished', null, 46500.00, null, 2),
            (inv.organization_id, cid, '40% progress payments during installation (5% retainage)', null, 62000.00, null, 3);
+
+    update invoices set commitment_id = cid where id = inv.id and commitment_id is null;
+    update commitment_payments set invoice_id = inv.id
+      where commitment_id = cid and sort_order = 1
+        and exists (select 1 from invoices i where i.id = inv.id and i.commitment_id = cid);
+  end if;
+
+  -- Johnstone Supply
+  select * into inv from invoices where id = '1e3150ae-87e3-4eca-a093-d0c55a1126d8';
+  if found and inv.vendor_id is not null
+     and not exists (select 1 from commitments c where c.project_id = inv.project_id and c.vendor_id = inv.vendor_id) then
+    insert into commitments (organization_id, project_id, vendor_id, task_id, category, title,
+                             contract_amount, signed_date, status, source, notes, created_by)
+    values (inv.organization_id, inv.project_id, inv.vendor_id, inv.task_id, 'MEP',
+            'HVAC: 14 water-source heat pumps and 14 hose kits',
+            47965.91, '2026-10-23', 'open',
+            'Johnstone Supply order 266-100662765 dated Oct 23 2026 (order lines total $47,965.91)',
+            'COD order: balance due on delivery.',
+            null)
+    returning id into cid;
+
+    insert into commitment_payments (organization_id, commitment_id, label, due_date, amount, invoice_id, sort_order)
+    values (inv.organization_id, cid, 'Deposit', '2026-10-23', 5000.00, null, 1),
+           (inv.organization_id, cid, 'Balance due on delivery (COD)', null, 42965.91, null, 2);
 
     update invoices set commitment_id = cid where id = inv.id and commitment_id is null;
     update commitment_payments set invoice_id = inv.id
