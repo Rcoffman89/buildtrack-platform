@@ -1,9 +1,12 @@
 import { createClient } from "@supabase/supabase-js";
+import { laborPayBetween, laborTotals, loadLaborWeeks } from "../../src/lib/laborCost.js";
 
 // Monday-morning spend update: for each active project, total spend so far and spend by budget
 // category, plus what was spent in the past week (expenses dated in the 7 days before the send,
 // i.e. last Monday through Sunday). No budget or target numbers (Ryan's call). Sent with the same Resend setup the RFP
-// invites use. Construction clients only: business clients (organizations.kind = 'business',
+// invites use. Helper pay from the time clock is included under the client's time clock
+// category (General Labor, migration 0023): past week = the pay week that started last Monday.
+// Construction clients only: business clients (organizations.kind = 'business',
 // migration 0020) are never in it.
 //
 // Netlify environment variables:
@@ -53,7 +56,7 @@ function easternDate(days = 0) {
   return d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 }
 
-function projectSection(project, invoices, siteUrl, weekStart, weekEnd, categoryOrder) {
+function projectSection(project, invoices, siteUrl, weekStart, weekEnd, categoryOrder, labor) {
   const byCat = {};
   const weekByCat = {};
   for (const inv of invoices) {
@@ -63,7 +66,10 @@ function projectSection(project, invoices, siteUrl, weekStart, weekEnd, category
       weekByCat[cat] = (weekByCat[cat] || 0) + Number(inv.amount);
     }
   }
-  const totalSpent = invoices.reduce((s, i) => s + Number(i.amount), 0);
+  // Time clock pay, on top of any invoices filed under the same category.
+  if (labor && labor.total) byCat[labor.category] = (byCat[labor.category] || 0) + labor.total;
+  if (labor && labor.week) weekByCat[labor.category] = (weekByCat[labor.category] || 0) + labor.week;
+  const totalSpent = Object.values(byCat).reduce((s, v) => s + v, 0);
   const weekSpent = Object.values(weekByCat).reduce((s, v) => s + v, 0);
   // The client's own order, then any category not on its list (none expected), then Uncategorized.
   const extras = Object.keys(byCat)
@@ -140,16 +146,19 @@ export default async () => {
 
   // Each client's category order (spend_categories, migration 0020); the fixed order before it.
   const orgIds = [...new Set(projects.map((p) => p.organization_id).filter(Boolean))];
+  // The time clock category of each client (time_clock_feed, migration 0023).
   const orderByOrg = {};
+  const laborCategoryByOrg = {};
   if (orgIds.length) {
-    const { data: catRows, error: catErr } = await admin
-      .from("spend_categories")
-      .select("organization_id,name,sort_order")
-      .in("organization_id", orgIds)
-      .order("sort_order")
-      .order("name");
+    const catQuery = (columns) =>
+      admin.from("spend_categories").select(columns).in("organization_id", orgIds).order("sort_order").order("name");
+    let { data: catRows, error: catErr } = await catQuery("organization_id,name,sort_order,time_clock_feed");
+    if (catErr) ({ data: catRows, error: catErr } = await catQuery("organization_id,name,sort_order"));
     if (!catErr) {
-      for (const row of catRows ?? []) (orderByOrg[row.organization_id] ??= []).push(row.name);
+      for (const row of catRows ?? []) {
+        (orderByOrg[row.organization_id] ??= []).push(row.name);
+        if (row.time_clock_feed) laborCategoryByOrg[row.organization_id] = row.name;
+      }
     }
   }
 
@@ -160,10 +169,18 @@ export default async () => {
   const sections = [];
   for (const project of projects ?? []) {
     const { data: invoices } = await admin.from("invoices").select("amount,category,invoice_date").eq("project_id", project.id);
+    let labor = null;
+    const laborCategory = laborCategoryByOrg[project.organization_id];
+    if (laborCategory) {
+      const weeks = await loadLaborWeeks(admin, project.id);
+      if (weeks) {
+        labor = { category: laborCategory, total: laborTotals(weeks).pay, week: laborPayBetween(weeks, weekStart, weekEnd) };
+      }
+    }
     // Skip projects with no spend yet: nothing to report.
-    if (!(invoices ?? []).length) continue;
+    if (!(invoices ?? []).length && !labor?.total) continue;
     const categoryOrder = orderByOrg[project.organization_id] ?? CATEGORY_ORDER;
-    sections.push(projectSection(project, invoices, siteUrl, weekStart, weekEnd, categoryOrder));
+    sections.push(projectSection(project, invoices ?? [], siteUrl, weekStart, weekEnd, categoryOrder, labor));
   }
   if (!sections.length) {
     console.log("weekly-spend: no projects with spend yet, nothing sent");

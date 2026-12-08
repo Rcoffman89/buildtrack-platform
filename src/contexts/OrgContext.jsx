@@ -51,12 +51,17 @@ export function OrgProvider({ children }) {
       setCategoriesLoadedFor(null);
       return;
     }
-    const { data, error } = await supabase
-      .from("spend_categories")
-      .select("id,name,sort_order,hidden")
-      .eq("organization_id", organizationId)
-      .order("sort_order")
-      .order("name");
+    const query = (columns) =>
+      supabase
+        .from("spend_categories")
+        .select(columns)
+        .eq("organization_id", organizationId)
+        .order("sort_order")
+        .order("name");
+    let { data, error } = await query("id,name,sort_order,hidden,time_clock_feed");
+    // Before 0023 there is no time_clock_feed column: load the list without it (no category is
+    // fed by the time clock yet).
+    if (error && (error.code === "42703" || /time_clock_feed/.test(error.message || ""))) ({ data, error } = await query("id,name,sort_order,hidden"));
     if (error && isMissingTableError(error)) {
       setCategoriesReady(false);
       setCategoriesError("");
@@ -116,6 +121,8 @@ export function OrgProvider({ children }) {
       // Every category the client has, hidden ones included, in order (for Settings and for
       // showing old rows).
       allCategories: categoryRows,
+      // The category the helper time clock feeds (General Labor, migration 0023), or null.
+      timeClockCategory: categoryRows.find((c) => c.time_clock_feed)?.name ?? null,
       categoriesLoaded,
       // false until migration 0020 has been run (the fixed list is in use).
       categoriesReady,

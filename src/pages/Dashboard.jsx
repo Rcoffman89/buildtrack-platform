@@ -5,6 +5,8 @@ import StatusPill from "../components/StatusPill.jsx";
 import TaskCreateForm from "../components/TaskCreateForm.jsx";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { useOrg } from "../contexts/OrgContext.jsx";
+import { laborTotals, loadLaborWeeks } from "../lib/laborCost.js";
+import { weekLabel } from "../lib/timeClock.js";
 
 const UNCATEGORIZED = "Uncategorized";
 
@@ -17,7 +19,7 @@ const STATUS_FILTERS = ["All", "Not Started", "In Progress", "Complete", "Blocke
 export default function Dashboard() {
   const { projectId } = useParams();
   const { isAdmin } = useAuth();
-  const { allCategories } = useOrg();
+  const { allCategories, timeClockCategory } = useOrg();
   const [tasks, setTasks] = useState(null);
   const [filter, setFilter] = useState("All");
   const [error, setError] = useState("");
@@ -26,6 +28,8 @@ export default function Dashboard() {
   const [categoryTargets, setCategoryTargets] = useState({});
   const [categoryActuals, setCategoryActuals] = useState({});
   const [categoryInvoices, setCategoryInvoices] = useState({});
+  // Helper pay from the time clock, per pay week (null until loaded, or before migration 0023).
+  const [laborWeeks, setLaborWeeks] = useState(null);
   const [openCategory, setOpenCategory] = useState(null);
   const [editingCategory, setEditingCategory] = useState(null);
   const [categoryInput, setCategoryInput] = useState("");
@@ -70,6 +74,11 @@ export default function Dashboard() {
     }
     setCategoryActuals(actuals);
     setCategoryInvoices(byCategory);
+
+    // General Labor: what the helpers' clocked hours cost, worked out live from the time clock.
+    const weeks = await loadLaborWeeks(supabase, projectId);
+    if (seq !== loadSeq.current) return;
+    setLaborWeeks(weeks);
 
     if (!isAdmin) {
       setCategoryTargets({});
@@ -124,13 +133,21 @@ export default function Dashboard() {
     isAdmin && Object.keys(categoryTargets).length > 0
       ? Object.values(categoryTargets).reduce((sum, t) => sum + Number(t), 0)
       : null;
+  // Time clock pay goes into the client's time clock category (General Labor) on top of any
+  // invoices filed there, and into the project total. Clients without that category (business
+  // clients, or before 0023) show no labor, as before.
+  const labor = laborTotals(laborWeeks);
+  const laborPay = timeClockCategory && laborWeeks ? labor.pay : 0;
+  const totalActual = actualCost + laborPay;
+  const actualOf = (cat) => (categoryActuals[cat] || 0) + (cat === timeClockCategory ? laborPay : 0);
+
   // Admin table: Category, Target, Actual, progress bar, edit button. Member table: Category, Actual.
   const categoryColumns = isAdmin ? 5 : 2;
 
   // The client's categories in its own order. A hidden category still shows while it has
   // spend or a target, so no money drops out of the breakdown.
   const listedCategories = allCategories
-    .filter((c) => !c.hidden || categoryActuals[c.name] || categoryTargets[c.name])
+    .filter((c) => !c.hidden || actualOf(c.name) || categoryTargets[c.name])
     .map((c) => c.name);
   for (const cat of [...Object.keys(categoryActuals), ...Object.keys(categoryTargets)]) {
     if (cat !== UNCATEGORIZED && !listedCategories.includes(cat)) listedCategories.push(cat);
@@ -155,7 +172,7 @@ export default function Dashboard() {
           <>
             <div className="budget-card-row">
               <span>
-                ${actualCost.toLocaleString(undefined, { minimumFractionDigits: 2 })} spent of $
+                ${totalActual.toLocaleString(undefined, { minimumFractionDigits: 2 })} spent of $
                 {Number(targetBudget).toLocaleString(undefined, { minimumFractionDigits: 2 })} budget
               </span>
             </div>
@@ -163,20 +180,20 @@ export default function Dashboard() {
               <div
                 className="progress-fill"
                 style={{
-                  width: `${Math.min((actualCost / Number(targetBudget)) * 100, 100)}%`,
-                  background: actualCost > Number(targetBudget) ? "var(--blocked-fg)" : undefined,
+                  width: `${Math.min((totalActual / Number(targetBudget)) * 100, 100)}%`,
+                  background: totalActual > Number(targetBudget) ? "var(--blocked-fg)" : undefined,
                 }}
               />
             </div>
           </>
         ) : isAdmin ? (
           <p className="task-meta">
-            ${actualCost.toLocaleString(undefined, { minimumFractionDigits: 2 })} spent so far. No target budget set
+            ${totalActual.toLocaleString(undefined, { minimumFractionDigits: 2 })} spent so far. No target budget set
             — set targets in the category breakdown below.
           </p>
         ) : (
           <div className="budget-card-row">
-            <span>${actualCost.toLocaleString(undefined, { minimumFractionDigits: 2 })} spent so far</span>
+            <span>${totalActual.toLocaleString(undefined, { minimumFractionDigits: 2 })} spent so far</span>
           </div>
         )}
       </div>
@@ -197,7 +214,8 @@ export default function Dashboard() {
           <tbody>
             {[...listedCategories, ...(categoryInvoices[UNCATEGORIZED] ? [UNCATEGORIZED] : [])].map((cat) => {
               const target = categoryTargets[cat];
-              const actual = categoryActuals[cat] || 0;
+              const actual = actualOf(cat);
+              const isLabor = cat === timeClockCategory && !!laborWeeks;
               const pct = target ? Math.min((actual / Number(target)) * 100, 100) : 0;
               const over = target && actual > Number(target);
               const rows = categoryInvoices[cat] ?? [];
@@ -323,9 +341,66 @@ export default function Dashboard() {
                           </>
                         );
                       })()}
+                      {isLabor && (
+                        <>
+                          <h4 style={{ margin: "4px 0 6px" }}>Helper pay from the time clock</h4>
+                          {laborWeeks.length === 0 ? (
+                            <p className="task-meta" style={{ margin: "0 0 8px" }}>
+                              No hours on the time clock yet. Pay is added here automatically as helpers clock out.
+                            </p>
+                          ) : (
+                            <table className="task-table category-expenses">
+                              <thead>
+                                <tr>
+                                  <th>Pay week</th>
+                                  {isAdmin && <th>Hours</th>}
+                                  <th>Pay</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {[...laborWeeks].reverse().map((w) => (
+                                  <tr key={w.weekStart}>
+                                    <td data-label="Pay week">
+                                      {weekLabel(w.weekStart)}
+                                      {w.openShifts > 0 && (
+                                        <span className="task-meta">
+                                          {" "}
+                                          ({w.openShifts} {w.openShifts === 1 ? "shift" : "shifts"} still clocked in)
+                                        </span>
+                                      )}
+                                    </td>
+                                    {isAdmin && <td data-label="Hours">{w.hours != null ? w.hours.toFixed(2) : "—"}</td>}
+                                    <td data-label="Pay">{money(w.pay)}</td>
+                                  </tr>
+                                ))}
+                                <tr>
+                                  <td data-label="Pay week" className="task-meta">Total from the time clock</td>
+                                  {isAdmin && <td data-label="Hours">{labor.hours != null ? labor.hours.toFixed(2) : "—"}</td>}
+                                  <td data-label="Pay">{money(labor.pay)}</td>
+                                </tr>
+                              </tbody>
+                            </table>
+                          )}
+                          <p className="task-meta" style={{ margin: "0 0 8px" }}>
+                            Finished shifts at each helper's hourly rate, the same as the weekly pay summary. A shift
+                            counts once it's clocked out.
+                            {isAdmin && labor.unpricedHours > 0 &&
+                              ` ${labor.unpricedHours.toFixed(2)} hours by helpers with no hourly rate aren't priced yet; set a rate on the Crew tab.`}
+                            {isAdmin && (
+                              <>
+                                {" "}
+                                <Link to={`/projects/${projectId}/time-clock`}>Open the Time Clock</Link>
+                              </>
+                            )}
+                          </p>
+                          <h4 style={{ margin: "10px 0 6px" }}>Other labor expenses</h4>
+                        </>
+                      )}
                       {rows.length === 0 ? (
                         <p className="task-meta" style={{ margin: "0 0 8px" }}>
-                          No expenses logged under {cat} yet.
+                          {isLabor
+                            ? "None. Only add labor here that isn't on the time clock, so nothing is counted twice."
+                            : `No expenses logged under ${cat} yet.`}
                         </p>
                       ) : (
                         <table className="task-table category-expenses">
