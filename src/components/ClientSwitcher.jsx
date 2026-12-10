@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "../contexts/AuthContext.jsx";
+import { useOrg } from "../contexts/OrgContext.jsx";
 import { loadMyClients, switchClient } from "../lib/clients.js";
 
 // A picker in the top bar that moves a super admin between clients. It renders nothing for
@@ -7,6 +8,10 @@ import { loadMyClients, switchClient } from "../lib/clients.js";
 export default function ClientSwitcher() {
   const { user, organizationId } = useAuth();
   const userId = user?.id ?? null;
+  // The current client's name: when it's renamed in Settings, the list loads again so the
+  // picker shows the new name without a page reload.
+  const { org } = useOrg();
+  const orgName = org?.name ?? null;
   const [clients, setClients] = useState([]);
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState("");
@@ -23,7 +28,7 @@ export default function ClientSwitcher() {
     return () => {
       cancelled = true;
     };
-  }, [userId]);
+  }, [userId, orgName]);
 
   if (clients.length < 2) return null;
 
