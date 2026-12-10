@@ -4,13 +4,91 @@ import { useAuth } from "../contexts/AuthContext.jsx";
 import { useOrg } from "../contexts/OrgContext.jsx";
 import { isMissingTableError } from "../lib/invoicePhoto.js";
 
-// Admin settings for the signed-in user's own client: branding (title, two colors, logo),
-// spend categories, and, for business clients, the mileage rate for each year.
+// Admin settings for the signed-in user's own client: its name, branding (title, two colors,
+// logo), spend categories, and, for business clients, the mileage rate for each year.
 
 const STANDARD_ACCENT = "#1c6e8c";
 const STANDARD_HEADER = "#ffffff";
 const LOGO_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
 const LOGO_MAX_BYTES = 2 * 1024 * 1024;
+
+const CLIENT_NAME_MAX = 80;
+
+// The client's own name, as it shows in the client switcher, on invite emails and at the top of
+// this page. Needs migration 0025 (lets admins update organizations.name); until then saving
+// says so instead of failing with a database message.
+function ClientNameSection() {
+  const { org, reloadOrg } = useOrg();
+  const [name, setName] = useState(org?.name ?? "");
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    setName(org?.name ?? "");
+  }, [org?.name]);
+
+  const trimmed = name.trim();
+  const unchanged = trimmed === (org?.name ?? "");
+
+  async function save(e) {
+    e.preventDefault();
+    if (!trimmed) {
+      setError("The client needs a name.");
+      return;
+    }
+    if (unchanged) return;
+    setSaving(true);
+    setError("");
+    setMessage("");
+    const { data, error } = await supabase
+      .from("organizations")
+      .update({ name: trimmed })
+      .eq("id", org.id)
+      .select("id,name");
+    setSaving(false);
+    if (error) {
+      setError(
+        error.code === "42501" || /permission denied/i.test(error.message || "")
+          ? "Renaming needs the database script supabase/migrations/0025_client_name.sql run once in the Supabase SQL editor."
+          : error.message
+      );
+      return;
+    }
+    if (!data || data.length === 0) {
+      setError("The name wasn't saved. Only an admin of this client can rename it.");
+      return;
+    }
+    setMessage("Name saved.");
+    reloadOrg();
+  }
+
+  return (
+    <section className="settings-section">
+      <h2>Client name</h2>
+      <form onSubmit={save} className="task-form">
+        <label htmlFor="client-name">Name</label>
+        <input
+          id="client-name"
+          maxLength={CLIENT_NAME_MAX}
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value);
+            setMessage("");
+          }}
+        />
+        <p className="task-meta">
+          Shown in the client list and on invite emails. Projects, people and spend stay as they are.
+        </p>
+        <button type="submit" disabled={saving || !trimmed || unchanged}>
+          {saving ? "Saving…" : "Save name"}
+        </button>
+      </form>
+      {error && <p className="auth-error">{error}</p>}
+      {message && <p className="task-meta">{message}</p>}
+    </section>
+  );
+}
 
 function BrandingSection() {
   const { org, logoUrl, reloadOrg } = useOrg();
@@ -477,6 +555,7 @@ export default function Settings() {
     <div className="settings-page">
       <h1>Settings</h1>
       <p className="task-meta">For {org.name}. Changes here apply to everyone in this account.</p>
+      <ClientNameSection />
       <BrandingSection />
       {categoriesLoaded && <CategoriesSection />}
       {isBusiness && <MileageRateSection />}
