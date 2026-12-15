@@ -8,17 +8,16 @@ from spend_categories s join organizations o on o.id = s.organization_id
 where o.id = 'da96c90c-506c-47de-af35-328817a9bc36'
 order by s.sort_order, s.name;
 
--- 2. Vendors with a category (16 rows at Montego; none at the other clients).
+-- 2. Vendors with a category (19 rows at Montego; none at the other clients).
 select o.name as client, v.spend_category, v.name as vendor
 from vendors v join organizations o on o.id = v.organization_id
 where v.spend_category is not null
 order by o.name, v.spend_category, v.name;
 
 -- 3. Montego Venue spend by category and vendor. On Dec 15 2026 (before 0026) this was expected
---    to come out as: Soft Costs 83,133.36 (25 expenses); Footings 15,012.13 (4); Elevator
---    46,500.00 (1); Pre-Cast 78,430.00 (1); HVAC 43,010.15 (6); and, still to place: Design
---    6,900.00 (Underwood), Foundation 2,843.24 (Home Depot), Other 18,386.79 (J. Byrne,
---    South Jersey Fasteners, Staples). Total 294,215.67, the same as before 0026.
+--    to come out as: Soft Costs 104,651.15 (30 expenses); Footings 21,624.37 (6); Elevator
+--    46,500.00 (1); Pre-Cast 78,430.00 (1); HVAC 43,010.15 (6). Total 294,215.67 (44), the
+--    same as before 0026. Expenses entered since then can add to these.
 select coalesce(i.category, 'Uncategorized') as category, coalesce(v.name, '(no vendor)') as vendor,
        count(*) as expenses, sum(i.amount) as total
 from invoices i
@@ -44,7 +43,7 @@ select 'vendor', v.id, v.spend_category from vendors v
 where v.spend_category is not null
   and not exists (select 1 from spend_categories s where s.organization_id = v.organization_id and s.name = v.spend_category);
 
--- 6. What 0026 moved (40 expenses and 3 contracts).
+-- 6. What 0026 moved (44 expenses and 3 contracts).
 select row_type, from_category, to_category, count(*)
 from spend_category_moves where migration = '0026'
 group by 1, 2, 3 order by 1, 2, 3;

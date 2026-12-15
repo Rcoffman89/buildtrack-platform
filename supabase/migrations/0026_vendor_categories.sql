@@ -20,17 +20,20 @@
 --           United Rentals and Action Supply (each only if no vendor with that name exists).
 --        d. Sets each vendor on Adam's page to its category:
 --             Soft Costs: Garramone Architects, Mode Architecture, Ryan Coffman, City of North
---               Wildwood, DeWeese, Polistina Associates (surveyor), Engineering Design Associates
+--               Wildwood, DeWeese, Polistina Associates (surveyor), Engineering Design Associates,
+--               Underwood Engineering, J. Byrne (builders insurance)
 --             Footings: Mitchell Nichols Enterprises, Inc, Joseph Fazzio, United Rentals, Action
---               Supply
+--               Supply, South Jersey Fasteners
 --             Steel: Mitchell Ironworks    Elevator: TK Elevator    Pre-Cast: Boccella Precast
 --             HVAC: F.W. Webb Company, Johnstone Supply
---        e. Moves those vendors' existing expenses and contracts into their new category, plus the
---           three expenses entered as HVAC work (Ace Hardware "HVAC: hardware and supplies", Shaw
---           Crane "HVAC: crane", and "HVAC installation labor" with no vendor). Every move is
---           written to spend_category_moves first, so the undo file can put each one back.
---      Left where they are, for Ryan to place: Home Depot (footing lumber), Underwood
---      Engineering, J. Byrne (builders insurance), Staples (prints), South Jersey Fasteners.
+--        e. Moves those vendors' existing expenses and contracts into their new category, plus these
+--           expenses from general stores, placed one by one (the store itself gets no category):
+--             HVAC: Ace Hardware "HVAC: hardware and supplies", Shaw Crane "HVAC: crane", and
+--               "HVAC installation labor" with no vendor
+--             Footings: Home Depot "lumber for footing boxes" (Ryan, Dec 15)
+--             Soft Costs: the two Staples print runs (Ryan, Dec 15)
+--           Every move is written to spend_category_moves first, so the undo file can put each
+--           one back. After this, every Montego Venue expense is in one of Adam's categories.
 --      Budget targets stay on the standard categories; they can be set on Adam's on the
 --      Dashboard (admins only, as before).
 --
@@ -178,7 +181,10 @@ begin
     ('DeWeese', 'Soft Costs'),
     ('Polistina Associates', 'Soft Costs'),
     ('Engineering Design Associates', 'Soft Costs'),
+    ('Underwood Engineering', 'Soft Costs'),
+    ('J. Byrne', 'Soft Costs'),
     ('Mitchell Nichols Enterprises, Inc', 'Footings'),
+    ('South Jersey Fasteners', 'Footings'),
     ('Joseph Fazzio', 'Footings'),
     ('United Rentals', 'Footings'),
     ('Action Supply', 'Footings'),
@@ -199,12 +205,18 @@ begin
     and (i.category is null or i.category = any (standard));
 
   insert into spend_category_moves (migration, row_type, row_id, from_category, to_category)
-  select '0026', 'invoice', i.id, i.category, 'HVAC'
+  select '0026', 'invoice', i.id, i.category, m.cat
   from invoices i
-  where i.organization_id = montego and i.category = 'MEP'
-    and i.id in ('7a51515b-3bca-4aa3-bf2c-fe0ae90bb115',  -- Shaw Crane, HVAC: crane
-                 'a8d1ca1a-0f7b-4d73-9b2e-c993aee1ab0c',  -- Ace Hardware, HVAC: hardware and supplies
-                 'a2c5f082-0e84-4715-9da5-a3c913a054cd'); -- HVAC installation labor (no vendor)
+  join (values
+    ('7a51515b-3bca-4aa3-bf2c-fe0ae90bb115'::uuid, 'MEP', 'HVAC'),            -- Shaw Crane, HVAC: crane
+    ('a8d1ca1a-0f7b-4d73-9b2e-c993aee1ab0c'::uuid, 'MEP', 'HVAC'),            -- Ace Hardware, HVAC: hardware and supplies
+    ('a2c5f082-0e84-4715-9da5-a3c913a054cd'::uuid, 'MEP', 'HVAC'),            -- HVAC installation labor (no vendor)
+    ('21d160ee-6223-4f64-a4a7-d063c4c7ca67'::uuid, 'Foundation', 'Footings'), -- Home Depot, lumber for footing boxes
+    ('3091e847-2f62-4d41-9803-074301148c87'::uuid, 'Other', 'Soft Costs'),    -- Staples, prints
+    ('f92ad653-4b9b-4013-a87c-636c9738b698'::uuid, 'Other', 'Soft Costs')     -- Staples, prints
+  ) as m(id, from_cat, cat) on m.id = i.id
+  where i.organization_id = montego and i.category = m.from_cat
+    and not exists (select 1 from spend_category_moves x where x.migration = '0026' and x.row_id = i.id);
 
   insert into spend_category_moves (migration, row_type, row_id, from_category, to_category)
   select '0026', 'commitment', c.id, c.category, v.spend_category
