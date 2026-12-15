@@ -8,6 +8,7 @@ import { useOrg } from "../contexts/OrgContext.jsx";
 import { laborTotals, loadLaborWeeks } from "../lib/laborCost.js";
 import { weekLabel } from "../lib/timeClock.js";
 import { commitmentsByCategory, commitmentTotals, isoDate, loadCommitments, upcomingPayments } from "../lib/commitments.js";
+import { vendorBreakdown } from "../lib/vendorCategories.js";
 
 const UNCATEGORIZED = "Uncategorized";
 
@@ -33,6 +34,10 @@ export default function Dashboard() {
   const [laborWeeks, setLaborWeeks] = useState(null);
   // Signed contracts (admins only, null before migration 0024). Never counted as spend.
   const [commitments, setCommitments] = useState(null);
+  // The client's vendors, each with its usual category (vendors.spend_category, migration 0026),
+  // so a category can list its vendors underneath it, including ones with nothing spent yet.
+  const [vendorList, setVendorList] = useState([]);
+  const [showVendors, setShowVendors] = useState(true);
   const [openCategory, setOpenCategory] = useState(null);
   const [editingCategory, setEditingCategory] = useState(null);
   const [categoryInput, setCategoryInput] = useState("");
@@ -59,7 +64,7 @@ export default function Dashboard() {
 
     const { data: invoiceData } = await supabase
       .from("invoices")
-      .select("id,amount,category,invoice_date,description,task_id,vendors(name)")
+      .select("id,amount,category,invoice_date,description,task_id,vendor_id,vendors(name)")
       .eq("project_id", projectId)
       .order("invoice_date", { ascending: false });
     if (seq !== loadSeq.current) return;
@@ -77,6 +82,11 @@ export default function Dashboard() {
     }
     setCategoryActuals(actuals);
     setCategoryInvoices(byCategory);
+
+    // "*" so this works before and after 0026 (no spend_category column before it).
+    const { data: vendorData } = await supabase.from("vendors").select("*").order("name");
+    if (seq !== loadSeq.current) return;
+    setVendorList(vendorData ?? []);
 
     // General Labor: what the helpers' clocked hours cost, worked out live from the time clock.
     const weeks = await loadLaborWeeks(supabase, projectId);
@@ -247,7 +257,12 @@ export default function Dashboard() {
       )}
 
       <div style={{ marginBottom: 20 }}>
-        <h3 style={{ margin: "0 0 8px" }}>{isAdmin ? "Budget by Category" : "Spend by Category"}</h3>
+        <div className="category-heading">
+          <h3 style={{ margin: 0 }}>{isAdmin ? "Budget by Category" : "Spend by Category"}</h3>
+          <button type="button" className="link-btn" onClick={() => setShowVendors((v) => !v)}>
+            {showVendors ? "Hide vendors" : "Show vendors"}
+          </button>
+        </div>
 
         <table className="task-table">
           <thead>
@@ -275,6 +290,15 @@ export default function Dashboard() {
               const rows = categoryInvoices[cat] ?? [];
               const isOpen = openCategory === cat;
               const isUncategorized = cat === UNCATEGORIZED;
+              const vendorRows = showVendors
+                ? vendorBreakdown({
+                    category: cat,
+                    invoices: rows,
+                    vendors: isUncategorized ? [] : vendorList,
+                    commitments: showCommitments ? commitments : [],
+                    laborPay: isLabor ? labor.pay : 0,
+                  })
+                : [];
               return (
                 <Fragment key={cat}>
                 <tr>
@@ -366,6 +390,31 @@ export default function Dashboard() {
                   </td>
                   )}
                 </tr>
+                {vendorRows.map((v) => (
+                  <tr key={`${cat}:${v.key}`} className="vendor-row">
+                    <td data-label="Vendor">
+                      <span className="vendor-name">{v.name}</span>
+                      {v.count > 0 && <span className="task-meta"> ({v.count})</span>}
+                    </td>
+                    {isAdmin && <td data-label="Target"></td>}
+                    {showCommitments && (
+                      <td data-label="Committed">
+                        {v.committed ? (
+                          <>
+                            {money(v.committed)}
+                            {v.owed > 0 && <div className="task-meta">{money(v.owed)} still owed</div>}
+                          </>
+                        ) : (
+                          ""
+                        )}
+                      </td>
+                    )}
+                    <td data-label="Actual">{money(v.total)}</td>
+                    {showCommitments && <td data-label="Remaining"></td>}
+                    {isAdmin && <td></td>}
+                    {isAdmin && <td></td>}
+                  </tr>
+                ))}
                 {isOpen && (
                   <tr className="category-detail">
                     <td colSpan={categoryColumns}>
