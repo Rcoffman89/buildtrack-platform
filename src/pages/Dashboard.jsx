@@ -8,7 +8,7 @@ import { useOrg } from "../contexts/OrgContext.jsx";
 import { laborTotals, loadLaborWeeks } from "../lib/laborCost.js";
 import { weekLabel } from "../lib/timeClock.js";
 import { commitmentsByCategory, commitmentTotals, isoDate, loadCommitments, upcomingPayments } from "../lib/commitments.js";
-import { vendorBreakdown } from "../lib/vendorCategories.js";
+import { vendorBreakdown, TIME_CLOCK } from "../lib/vendorCategories.js";
 
 const UNCATEGORIZED = "Uncategorized";
 
@@ -37,8 +37,10 @@ export default function Dashboard() {
   // The client's vendors, each with its usual category (vendors.spend_category, migration 0026),
   // so a category can list its vendors underneath it, including ones with nothing spent yet.
   const [vendorList, setVendorList] = useState([]);
-  const [showVendors, setShowVendors] = useState(true);
-  const [openCategory, setOpenCategory] = useState(null);
+  // Categories start closed (name and total). Opening one lists its vendors; opening a vendor
+  // lists that vendor's expenses under it.
+  const [openCategories, setOpenCategories] = useState(() => new Set());
+  const [openVendors, setOpenVendors] = useState(() => new Set());
   const [editingCategory, setEditingCategory] = useState(null);
   const [categoryInput, setCategoryInput] = useState("");
   const loadSeq = useRef(0);
@@ -170,6 +172,24 @@ export default function Dashboard() {
   // Member table: Category, Actual.
   const categoryColumns = isAdmin ? (showCommitments ? 7 : 5) : 2;
 
+  function toggleCategory(cat) {
+    setOpenCategories((prev) => {
+      const next = new Set(prev);
+      if (next.has(cat)) next.delete(cat);
+      else next.add(cat);
+      return next;
+    });
+  }
+
+  function toggleVendor(key) {
+    setOpenVendors((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
   // The client's categories in its own order. A hidden category still shows while it has
   // spend or a target, so no money drops out of the breakdown.
   const listedCategories = allCategories
@@ -178,6 +198,7 @@ export default function Dashboard() {
   for (const cat of [...Object.keys(categoryActuals), ...Object.keys(categoryTargets), ...Object.keys(committedBy)]) {
     if (cat !== UNCATEGORIZED && !listedCategories.includes(cat)) listedCategories.push(cat);
   }
+  const tableCategories = [...listedCategories, ...(categoryInvoices[UNCATEGORIZED] ? [UNCATEGORIZED] : [])];
 
   return (
     <div>
@@ -259,8 +280,19 @@ export default function Dashboard() {
       <div style={{ marginBottom: 20 }}>
         <div className="category-heading">
           <h3 style={{ margin: 0 }}>{isAdmin ? "Budget by Category" : "Spend by Category"}</h3>
-          <button type="button" className="link-btn" onClick={() => setShowVendors((v) => !v)}>
-            {showVendors ? "Hide vendors" : "Show vendors"}
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => {
+              if (openCategories.size > 0) {
+                setOpenCategories(new Set());
+                setOpenVendors(new Set());
+              } else {
+                setOpenCategories(new Set(tableCategories));
+              }
+            }}
+          >
+            {openCategories.size > 0 ? "Collapse all" : "Open all"}
           </button>
         </div>
 
@@ -277,7 +309,7 @@ export default function Dashboard() {
             </tr>
           </thead>
           <tbody>
-            {[...listedCategories, ...(categoryInvoices[UNCATEGORIZED] ? [UNCATEGORIZED] : [])].map((cat) => {
+            {tableCategories.map((cat) => {
               const target = categoryTargets[cat];
               const actual = actualOf(cat);
               const isLabor = cat === timeClockCategory && !!laborWeeks;
@@ -288,9 +320,9 @@ export default function Dashboard() {
               const owedPct = target ? Math.min((owed / Number(target)) * 100, 100 - pct) : 0;
               const remaining = target ? Number(target) - actual - owed : null;
               const rows = categoryInvoices[cat] ?? [];
-              const isOpen = openCategory === cat;
+              const isOpen = openCategories.has(cat);
               const isUncategorized = cat === UNCATEGORIZED;
-              const vendorRows = showVendors
+              const vendorRows = isOpen
                 ? vendorBreakdown({
                     category: cat,
                     invoices: rows,
@@ -299,15 +331,19 @@ export default function Dashboard() {
                     laborPay: isLabor ? labor.pay : 0,
                   })
                 : [];
+              // Blank cells after a vendor's or an expense's name, so its amount sits under Actual.
+              const blanksBeforeActual = (isAdmin ? 1 : 0) + (showCommitments ? 1 : 0);
+              const blanksAfterActual = (showCommitments ? 1 : 0) + (isAdmin ? 2 : 0);
+              const catTasks = isOpen ? (tasks ?? []).filter((t) => t.category === cat) : [];
               return (
                 <Fragment key={cat}>
-                <tr>
+                <tr className={isOpen ? "category-row open" : "category-row"}>
                   <td data-label="Category">
                     <button
                       type="button"
                       className="link-btn category-toggle"
                       aria-expanded={isOpen}
-                      onClick={() => setOpenCategory(isOpen ? null : cat)}
+                      onClick={() => toggleCategory(cat)}
                     >
                       {isOpen ? "▾" : "▸"} {cat}
                       {rows.length > 0 && <span className="task-meta"> ({rows.length})</span>}
@@ -390,195 +426,162 @@ export default function Dashboard() {
                   </td>
                   )}
                 </tr>
-                {vendorRows.map((v) => (
-                  <tr key={`${cat}:${v.key}`} className="vendor-row">
-                    <td data-label="Vendor">
-                      <span className="vendor-name">{v.name}</span>
-                      {v.count > 0 && <span className="task-meta"> ({v.count})</span>}
-                    </td>
-                    {isAdmin && <td data-label="Target"></td>}
-                    {showCommitments && (
-                      <td data-label="Committed">
-                        {v.committed ? (
-                          <>
-                            {money(v.committed)}
-                            {v.owed > 0 && <div className="task-meta">{money(v.owed)} still owed</div>}
-                          </>
+                {vendorRows.map((v) => {
+                  const vendorKey = `${cat}:${v.key}`;
+                  const isTimeClock = v.key === TIME_CLOCK;
+                  const canOpen = isTimeClock ? (laborWeeks?.length ?? 0) > 0 : v.invoices.length > 0;
+                  const vendorOpen = canOpen && openVendors.has(vendorKey);
+                  return (
+                    <Fragment key={vendorKey}>
+                    <tr className="vendor-row">
+                      <td data-label="Vendor">
+                        {canOpen ? (
+                          <button
+                            type="button"
+                            className="link-btn category-toggle vendor-name"
+                            aria-expanded={vendorOpen}
+                            onClick={() => toggleVendor(vendorKey)}
+                          >
+                            {vendorOpen ? "▾" : "▸"} {v.name}
+                            {v.count > 0 && <span className="task-meta"> ({v.count})</span>}
+                          </button>
                         ) : (
-                          ""
+                          <span className="vendor-name idle">{v.name}</span>
                         )}
                       </td>
-                    )}
-                    <td data-label="Actual">{money(v.total)}</td>
-                    {showCommitments && <td data-label="Remaining"></td>}
-                    {isAdmin && <td></td>}
-                    {isAdmin && <td></td>}
-                  </tr>
-                ))}
+                      {isAdmin && <td data-label="Target"></td>}
+                      {showCommitments && (
+                        <td data-label="Committed">
+                          {v.committed ? (
+                            <>
+                              <Link to={`/projects/${projectId}/commitments`}>{money(v.committed)}</Link>
+                              {v.owed > 0 && <div className="task-meta">{money(v.owed)} still owed</div>}
+                            </>
+                          ) : (
+                            ""
+                          )}
+                        </td>
+                      )}
+                      <td data-label="Actual">{money(v.total)}</td>
+                      {showCommitments && <td data-label="Remaining"></td>}
+                      {isAdmin && <td></td>}
+                      {isAdmin && <td></td>}
+                    </tr>
+                    {vendorOpen &&
+                      !isTimeClock &&
+                      v.invoices.map((inv) => (
+                        <tr key={inv.id} className="invoice-row">
+                          <td data-label="Expense">
+                            <span className="invoice-name">
+                              <Link to={`/projects/${projectId}/invoices/${inv.id}`}>{inv.description || "Expense"}</Link>
+                              <span className="task-meta"> {inv.invoice_date ?? "no date"}</span>
+                            </span>
+                          </td>
+                          {Array.from({ length: blanksBeforeActual }, (_, i) => (
+                            <td key={`b${i}`}></td>
+                          ))}
+                          <td data-label="Amount">{money(inv.amount)}</td>
+                          {Array.from({ length: blanksAfterActual }, (_, i) => (
+                            <td key={`a${i}`}></td>
+                          ))}
+                        </tr>
+                      ))}
+                    {vendorOpen &&
+                      isTimeClock &&
+                      [...laborWeeks].reverse().map((w) => (
+                        <tr key={w.weekStart} className="invoice-row">
+                          <td data-label="Pay week">
+                            <span className="invoice-name">
+                              {weekLabel(w.weekStart)}
+                              {isAdmin && w.hours != null && <span className="task-meta"> {w.hours.toFixed(2)} hours</span>}
+                              {w.openShifts > 0 && (
+                                <span className="task-meta">
+                                  {" "}
+                                  ({w.openShifts} {w.openShifts === 1 ? "shift" : "shifts"} still clocked in)
+                                </span>
+                              )}
+                            </span>
+                          </td>
+                          {Array.from({ length: blanksBeforeActual }, (_, i) => (
+                            <td key={`b${i}`}></td>
+                          ))}
+                          <td data-label="Pay">{money(w.pay)}</td>
+                          {Array.from({ length: blanksAfterActual }, (_, i) => (
+                            <td key={`a${i}`}></td>
+                          ))}
+                        </tr>
+                      ))}
+                    </Fragment>
+                  );
+                })}
                 {isOpen && (
                   <tr className="category-detail">
                     <td colSpan={categoryColumns}>
-                      {showCommitments && commitments.some((c) => c.open && (c.category || UNCATEGORIZED) === cat) && (
-                        <>
-                          <h4 style={{ margin: "4px 0 6px" }}>Signed contracts (not spend)</h4>
-                          <table className="task-table category-expenses">
-                            <thead>
-                              <tr>
-                                <th>Vendor</th>
-                                <th>Value</th>
-                                <th>Paid</th>
-                                <th>Still owed</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {commitments
-                                .filter((c) => c.open && (c.category || UNCATEGORIZED) === cat)
-                                .map((c) => (
-                                  <tr key={c.id}>
-                                    <td data-label="Vendor">
-                                      <Link to={`/projects/${projectId}/commitments`}>{c.vendors?.name ?? c.title}</Link>
-                                    </td>
-                                    <td data-label="Value">{money(c.contract)}</td>
-                                    <td data-label="Paid">{money(c.paid)}</td>
-                                    <td data-label="Still owed">{money(c.owed)}</td>
-                                  </tr>
-                                ))}
-                            </tbody>
-                          </table>
-                        </>
-                      )}
-                      {(() => {
-                        // Line-item view: the tasks in this category, each with its estimated
-                        // cost (set on the task, admins only) against what has been invoiced to it
-                        // so far.
-                        const catTasks = (tasks ?? []).filter((t) => t.category === cat);
-                        if (catTasks.length === 0) return null;
-                        const invoicedByTask = {};
-                        for (const inv of rows) {
-                          if (inv.task_id) invoicedByTask[inv.task_id] = (invoicedByTask[inv.task_id] || 0) + Number(inv.amount);
-                        }
-                        const estTotal = catTasks.reduce((s, t) => s + Number(t.estimated_cost || 0), 0);
-                        return (
-                          <>
-                            <h4 style={{ margin: "4px 0 6px" }}>Line items (tasks)</h4>
-                            <table className="task-table category-expenses">
-                              <thead>
-                                <tr>
-                                  <th>Task</th>
-                                  {isAdmin && <th>Estimated</th>}
-                                  <th>Invoiced</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {catTasks.map((t) => (
-                                  <tr key={t.id}>
-                                    <td data-label="Task">
-                                      <Link to={`/projects/${projectId}/tasks/${t.id}`}>{t.title}</Link>
-                                    </td>
-                                    {isAdmin && (
-                                      <td data-label="Estimated">{t.estimated_cost != null ? money(t.estimated_cost) : "—"}</td>
-                                    )}
-                                    <td data-label="Invoiced">{money(invoicedByTask[t.id] || 0)}</td>
-                                  </tr>
-                                ))}
-                                {isAdmin && (
-                                  <tr>
-                                    <td data-label="Task" className="task-meta">Total of task estimates</td>
-                                    <td data-label="Estimated">{money(estTotal)}</td>
-                                    <td></td>
-                                  </tr>
-                                )}
-                              </tbody>
-                            </table>
-                            <h4 style={{ margin: "10px 0 6px" }}>Expenses</h4>
-                          </>
-                        );
-                      })()}
-                      {isLabor && (
-                        <>
-                          <h4 style={{ margin: "4px 0 6px" }}>Helper pay from the time clock</h4>
-                          {laborWeeks.length === 0 ? (
-                            <p className="task-meta" style={{ margin: "0 0 8px" }}>
-                              No hours on the time clock yet. Pay is added here automatically as helpers clock out.
-                            </p>
-                          ) : (
-                            <table className="task-table category-expenses">
-                              <thead>
-                                <tr>
-                                  <th>Pay week</th>
-                                  {isAdmin && <th>Hours</th>}
-                                  <th>Pay</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {[...laborWeeks].reverse().map((w) => (
-                                  <tr key={w.weekStart}>
-                                    <td data-label="Pay week">
-                                      {weekLabel(w.weekStart)}
-                                      {w.openShifts > 0 && (
-                                        <span className="task-meta">
-                                          {" "}
-                                          ({w.openShifts} {w.openShifts === 1 ? "shift" : "shifts"} still clocked in)
-                                        </span>
-                                      )}
-                                    </td>
-                                    {isAdmin && <td data-label="Hours">{w.hours != null ? w.hours.toFixed(2) : "—"}</td>}
-                                    <td data-label="Pay">{money(w.pay)}</td>
-                                  </tr>
-                                ))}
-                                <tr>
-                                  <td data-label="Pay week" className="task-meta">Total from the time clock</td>
-                                  {isAdmin && <td data-label="Hours">{labor.hours != null ? labor.hours.toFixed(2) : "—"}</td>}
-                                  <td data-label="Pay">{money(labor.pay)}</td>
-                                </tr>
-                              </tbody>
-                            </table>
-                          )}
-                          <p className="task-meta" style={{ margin: "0 0 8px" }}>
-                            Finished shifts at each helper's hourly rate, the same as the weekly pay summary. A shift
-                            counts once it's clocked out.
-                            {isAdmin && labor.unpricedHours > 0 &&
-                              ` ${labor.unpricedHours.toFixed(2)} hours by helpers with no hourly rate aren't priced yet; set a rate on the Crew tab.`}
-                            {isAdmin && (
-                              <>
-                                {" "}
-                                <Link to={`/projects/${projectId}/time-clock`}>Open the Time Clock</Link>
-                              </>
-                            )}
-                          </p>
-                          <h4 style={{ margin: "10px 0 6px" }}>Other labor expenses</h4>
-                        </>
-                      )}
-                      {rows.length === 0 ? (
+                      {vendorRows.length === 0 && (
                         <p className="task-meta" style={{ margin: "0 0 8px" }}>
                           {isLabor
-                            ? "None. Only add labor here that isn't on the time clock, so nothing is counted twice."
+                            ? "No hours on the time clock yet. Pay is added here automatically as helpers clock out."
                             : `No expenses logged under ${cat} yet.`}
                         </p>
-                      ) : (
-                        <table className="task-table category-expenses">
-                          <thead>
-                            <tr>
-                              <th>Date</th>
-                              <th>Vendor</th>
-                              <th>Description</th>
-                              <th>Amount</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {rows.map((inv) => (
-                              <tr key={inv.id}>
-                                <td data-label="Date">{inv.invoice_date ?? "—"}</td>
-                                <td data-label="Vendor">{inv.vendors?.name ?? "—"}</td>
-                                <td data-label="Description">
-                                  <Link to={`/projects/${projectId}/invoices/${inv.id}`}>{inv.description || "Open"}</Link>
-                                </td>
-                                <td data-label="Amount">{money(inv.amount)}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
                       )}
+                      {isLabor && (
+                        <p className="task-meta" style={{ margin: "0 0 8px" }}>
+                          Helper pay is finished shifts at each helper's hourly rate. Only add labor as an expense
+                          if it isn't on the time clock, so nothing is counted twice.
+                          {isAdmin && labor.unpricedHours > 0 &&
+                            ` ${labor.unpricedHours.toFixed(2)} hours by helpers with no hourly rate aren't priced yet; set a rate on the Crew tab.`}
+                          {isAdmin && (
+                            <>
+                              {" "}
+                              <Link to={`/projects/${projectId}/time-clock`}>Open the Time Clock</Link>
+                            </>
+                          )}
+                        </p>
+                      )}
+                      {catTasks.length > 0 &&
+                        (() => {
+                          // Line-item view: the tasks in this category, each with its estimated
+                          // cost (set on the task, admins only) against what has been invoiced to it.
+                          const invoicedByTask = {};
+                          for (const inv of rows) {
+                            if (inv.task_id) invoicedByTask[inv.task_id] = (invoicedByTask[inv.task_id] || 0) + Number(inv.amount);
+                          }
+                          const estTotal = catTasks.reduce((s, t) => s + Number(t.estimated_cost || 0), 0);
+                          return (
+                            <>
+                              <h4 style={{ margin: "4px 0 6px" }}>Line items (tasks)</h4>
+                              <table className="task-table category-expenses">
+                                <thead>
+                                  <tr>
+                                    <th>Task</th>
+                                    {isAdmin && <th>Estimated</th>}
+                                    <th>Invoiced</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {catTasks.map((t) => (
+                                    <tr key={t.id}>
+                                      <td data-label="Task">
+                                        <Link to={`/projects/${projectId}/tasks/${t.id}`}>{t.title}</Link>
+                                      </td>
+                                      {isAdmin && (
+                                        <td data-label="Estimated">{t.estimated_cost != null ? money(t.estimated_cost) : "—"}</td>
+                                      )}
+                                      <td data-label="Invoiced">{money(invoicedByTask[t.id] || 0)}</td>
+                                    </tr>
+                                  ))}
+                                  {isAdmin && (
+                                    <tr>
+                                      <td data-label="Task" className="task-meta">Total of task estimates</td>
+                                      <td data-label="Estimated">{money(estTotal)}</td>
+                                      <td></td>
+                                    </tr>
+                                  )}
+                                </tbody>
+                              </table>
+                            </>
+                          );
+                        })()}
                       <Link
                         to={`/projects/${projectId}/invoices${isUncategorized ? "?category=__none__" : `?category=${encodeURIComponent(cat)}`}`}
                       >
