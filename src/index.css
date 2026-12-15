@@ -1852,7 +1852,7 @@ label {
   }
 }
 
-/* Budget by Category: each category's vendors listed under it (Show vendors). */
+/* Budget by Category: a category opens to its vendors, a vendor opens to its expenses. */
 .category-heading {
   display: flex;
   align-items: baseline;
@@ -1867,4 +1867,25 @@ label {
 }
 .vendor-row .vendor-name {
   padding-left: 22px;
+}
+.vendor-row .vendor-name.idle {
+  display: inline-block;
+  padding-left: 36px;
+}
+.invoice-row td {
+  font-size: 13px;
+  border-top: none;
+}
+.invoice-row .invoice-name {
+  display: inline-block;
+  padding-left: 52px;
+}
+@media (max-width: 640px) {
+  .vendor-row .vendor-name,
+  .vendor-row .vendor-name.idle {
+    padding-left: 10px;
+  }
+  .invoice-row .invoice-name {
+    padding-left: 20px;
+  }
 }
