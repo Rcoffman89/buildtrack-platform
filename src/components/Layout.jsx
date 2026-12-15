@@ -63,11 +63,13 @@ export default function Layout() {
               {isAdmin && <NavLink to="/settings">Settings</NavLink>}
             </>
           )}
+          {/* On phones the email moves out of the crowded top row into this menu. */}
+          <span className="nav-email">Signed in as {user?.email}</span>
         </nav>
         <div className="app-nav-user">
           <ClientSwitcher />
           {!isBusiness && <NotificationBell />}
-          <span>{user?.email}</span>
+          <span className="app-nav-email">{user?.email}</span>
           <button onClick={signOut}>Sign out</button>
         </div>
       </header>
