@@ -120,7 +120,8 @@ export default function Invoices() {
     const { data: taskData } = await supabase.from("tasks").select("id,title,category").eq("project_id", projectId).order("title");
     setTasks(taskData ?? []);
 
-    const { data: vendorData } = await supabase.from("vendors").select("id,name,trade").order("name");
+    // "*" so this works before and after 0026 (spend_category: the vendor's usual category).
+    const { data: vendorData } = await supabase.from("vendors").select("*").order("name");
     setVendors(vendorData ?? []);
 
     const { data: projectData } = await supabase.from("projects").select("name").eq("id", projectId).single();
@@ -201,6 +202,16 @@ export default function Invoices() {
     clearPhotos();
     setJustSaved(inserted);
     load();
+  }
+
+  function handleVendorChange(newVendorId) {
+    setVendorId(newVendorId);
+    // When no category is picked yet, start with the vendor's usual one (set on the Vendors
+    // page). A category already picked is never changed.
+    const vendor = vendors.find((v) => v.id === newVendorId);
+    if (!category && vendor?.spend_category && categories.includes(vendor.spend_category)) {
+      setCategory(vendor.spend_category);
+    }
   }
 
   function handleTaskChange(newTaskId) {
@@ -434,7 +445,7 @@ export default function Invoices() {
           <summary>More details (optional)</summary>
 
           <label htmlFor="inv-vendor">Vendor</label>
-          <select id="inv-vendor" value={vendorId} onChange={(e) => setVendorId(e.target.value)}>
+          <select id="inv-vendor" value={vendorId} onChange={(e) => handleVendorChange(e.target.value)}>
             <option value="">— None —</option>
             {vendors.map((v) => (
               <option key={v.id} value={v.id}>

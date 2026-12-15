@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabaseClient.js";
 import { useAuth } from "../contexts/AuthContext.jsx";
+import { useOrg } from "../contexts/OrgContext.jsx";
+import { categoryChoices } from "../lib/categories.js";
 
 export const TRADE_OPTIONS = [
   "General Contractor",
@@ -22,6 +24,7 @@ export const TRADE_OPTIONS = [
 
 export default function Vendors() {
   const { organizationId } = useAuth();
+  const { categories } = useOrg();
   const [vendors, setVendors] = useState(null);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState({});
@@ -31,7 +34,12 @@ export default function Vendors() {
   const [contactEmail, setContactEmail] = useState("");
   const [contactPhone, setContactPhone] = useState("");
   const [notes, setNotes] = useState("");
+  const [spendCategory, setSpendCategory] = useState("");
   const [creating, setCreating] = useState(false);
+
+  // A vendor's usual spend category (migration 0026). Until 0026 has been run the column isn't
+  // there, so the field stays hidden and nothing tries to save it.
+  const hasCategory = !!vendors?.length && "spend_category" in vendors[0];
 
   useEffect(() => {
     load();
@@ -55,6 +63,7 @@ export default function Vendors() {
       contact_email: contactEmail || null,
       contact_phone: contactPhone || null,
       notes: notes || null,
+      ...(hasCategory ? { spend_category: spendCategory || null } : {}),
     });
 
     setCreating(false);
@@ -67,6 +76,7 @@ export default function Vendors() {
     setContactEmail("");
     setContactPhone("");
     setNotes("");
+    setSpendCategory("");
     load();
   }
 
@@ -94,6 +104,7 @@ export default function Vendors() {
         contact_email: draft.contact_email || null,
         contact_phone: draft.contact_phone || null,
         notes: draft.notes || null,
+        ...(hasCategory ? { spend_category: draft.spend_category || null } : {}),
       })
       .eq("id", id);
     if (error) {
@@ -131,6 +142,20 @@ export default function Vendors() {
           ))}
         </select>
 
+        {hasCategory && (
+          <>
+            <label htmlFor="v-category">Usual category (optional)</label>
+            <select id="v-category" value={spendCategory} onChange={(e) => setSpendCategory(e.target.value)}>
+              <option value="">— None —</option>
+              {categories.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
+
         <label htmlFor="v-email">Contact email</label>
         <input id="v-email" type="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} />
 
@@ -157,6 +182,7 @@ export default function Vendors() {
             <tr>
               <th>Name</th>
               <th>Trade</th>
+              {hasCategory && <th>Category</th>}
               <th>Contact email</th>
               <th>Contact phone</th>
               <th>Notes</th>
@@ -181,6 +207,21 @@ export default function Vendors() {
                         ))}
                       </select>
                     </td>
+                    {hasCategory && (
+                      <td data-label="Category">
+                        <select
+                          value={draft.spend_category || ""}
+                          onChange={(e) => updateField(v.id, "spend_category", e.target.value)}
+                        >
+                          <option value="">— None —</option>
+                          {categoryChoices(categories, draft.spend_category || "").map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                    )}
                     <td data-label="Contact email">
                       <input
                         type="email"
@@ -211,6 +252,7 @@ export default function Vendors() {
                 <tr key={v.id}>
                   <td data-label="Name">{v.name}</td>
                   <td data-label="Trade">{v.trade}</td>
+                  {hasCategory && <td data-label="Category">{v.spend_category || "—"}</td>}
                   <td data-label="Contact email">{v.contact_email}</td>
                   <td data-label="Contact phone">{v.contact_phone}</td>
                   <td data-label="Notes">{v.notes}</td>

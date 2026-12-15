@@ -1738,3 +1738,20 @@ label {
     font-size: 12px;
   }
 }
+
+/* Budget by Category: each category's vendors listed under it (Show vendors). */
+.category-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 8px;
+}
+.vendor-row td {
+  font-size: 13px;
+  color: var(--ink-soft);
+  border-top: none;
+}
+.vendor-row .vendor-name {
+  padding-left: 22px;
+}
