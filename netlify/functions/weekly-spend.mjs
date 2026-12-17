@@ -3,8 +3,8 @@ import { laborPayBetween, laborTotals, loadLaborWeeks } from "../../src/lib/labo
 import { commitmentTotals, loadCommitments, upcomingPayments } from "../../src/lib/commitments.js";
 
 // Monday-morning spend update: for each active project, total spend so far and spend by budget
-// category, plus what was spent in the past week (expenses dated in the 7 days before the send,
-// i.e. last Monday through Sunday). No budget or target numbers (Ryan's call). Sent with the same Resend setup the RFP
+// category, plus what was spent last week (expenses dated in the last full Monday-through-Sunday
+// week before the send). No budget or target numbers (Ryan's call). Sent with the same Resend setup the RFP
 // invites use. Helper pay from the time clock is included under the client's time clock
 // category (General Labor, migration 0023): past week = the pay week that started last Monday.
 // Construction clients only: business clients (organizations.kind = 'business',
@@ -98,6 +98,12 @@ function contractsSection(commitments, today) {
   }${more}`;
 }
 
+// "Dec 7" from YYYY-MM-DD.
+function shortDay(d) {
+  const [y, m, day] = d.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, day)).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
+}
+
 function projectSection(project, invoices, siteUrl, weekStart, weekEnd, categoryOrder, labor, contractsHtml = "") {
   const byCat = {};
   const weekByCat = {};
@@ -128,10 +134,10 @@ function projectSection(project, invoices, siteUrl, weekStart, weekEnd, category
   const link = `${siteUrl}/projects/${project.id}`;
   return `
   <h2 style="margin:24px 0 4px">${esc(project.name)}</h2>
-  <p style="margin:0 0 4px;font-size:16px">Spent this past week: <strong>${money(weekSpent)}</strong></p>
+  <p style="margin:0 0 4px;font-size:16px">Spent last week (${esc(shortDay(weekStart))} to ${esc(shortDay(weekEnd))}): <strong>${money(weekSpent)}</strong></p>
   <p style="margin:0 0 12px;font-size:16px">Total spent so far: <strong>${money(totalSpent)}</strong></p>
   <table style="border-collapse:collapse;font-size:14px;margin-bottom:12px">
-    <tr><th ${cell}>Category</th><th ${cellR}>Past week</th><th ${cellR}>Total spent</th></tr>
+    <tr><th ${cell}>Category</th><th ${cellR}>Last week</th><th ${cellR}>Total spent</th></tr>
     ${catRows}</table>${contractsHtml}
   <p style="margin:0"><a href="${esc(link)}">Open ${esc(project.name)} in BuildTrack</a></p>`;
 }
@@ -204,10 +210,13 @@ export default async () => {
     }
   }
 
-  // Past week = the 7 days before today (Eastern): last Monday through Sunday on a Monday send.
-  const weekStart = easternDate(-7);
-  const weekEnd = easternDate(-1);
+  // Past week = the last full Monday-through-Sunday week before today (Eastern), whatever day
+  // it's sent (Ryan's call, Dec 17): on the Monday send that's the week just ended.
   const today = easternDate(0);
+  const [ty, tm, td] = today.split("-").map(Number);
+  const sinceMonday = (new Date(Date.UTC(ty, tm - 1, td)).getUTCDay() + 6) % 7;
+  const weekStart = easternDate(-(sinceMonday + 7));
+  const weekEnd = easternDate(-(sinceMonday + 1));
   const showContracts = (process.env.WEEKLY_SPEND_CONTRACTS || "").toLowerCase() !== "off";
 
   const sections = [];
