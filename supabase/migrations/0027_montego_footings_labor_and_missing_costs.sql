@@ -1,5 +1,5 @@
 -- 0027: Montego Venue. Helper pay from the time clock goes to Footings (General Labor hidden),
--- and the 39 entries from Maureen's Wedding Reno cost sheets that BuildTrack was missing.
+-- and the 38 entries from Maureen's Wedding Reno cost sheets that BuildTrack was missing.
 -- Only adds and corrects. Deletes nothing. Skips any entry already there, so it's safe to run twice.
 -- Run in the Supabase SQL editor on "Rcoffman89's Project".
 
@@ -32,7 +32,7 @@ where not exists (select 1 from vendors v where v.organization_id=p.org and lowe
 update vendors set spend_category = 'Footings'
 where organization_id = 'da96c90c-506c-47de-af35-328817a9bc36' and name = 'Joe Obrien' and spend_category is null;
 
--- 3. The missing entries.
+-- 3. The missing entries. (Your Oct 12 $2,400 is left out: it may be the same payment as the Sep 14 $2,400 already in BuildTrack.)
 with p as (select id pid, organization_id org from projects where id='e2dc01f2-c655-48a6-92b9-a69087f2ea9b'),
 r(vname, d, amt, cat, cid) as (values
  ('Sunbelt Rentals','2026-09-29',44.14,'Footings',null),
@@ -69,7 +69,6 @@ r(vname, d, amt, cat, cid) as (values
  ('City of North Wildwood','2026-11-12',3551,'Soft Costs',null),
  ('City of North Wildwood','2026-11-13',1430,'Soft Costs',null),
  ('Mode Architecture','2026-10-13',20600,'Soft Costs',null),
- ('Ryan Coffman','2026-10-12',2400,'Soft Costs',null),
  ('Tripleseat','2026-09-15',600,'Soft Costs',null),
  ('Tripleseat','2026-10-27',400,'Soft Costs',null),
  ('Tripleseat','2026-11-23',516.67,'Soft Costs',null),
@@ -87,7 +86,7 @@ where not exists (
 
 commit;
 
--- 4. Check: new_entries 39, new_total 114591.81, all_entries 83, all_total 408807.48,
+-- 4. Check: new_entries 38, new_total 112191.81, all_entries 82, all_total 406407.48,
 --    time_clock_category Footings.
 select
   count(*) filter (where description = 'From Maureen''s Wedding Reno cost sheet' or description like 'Balance of Oct 30 payment%') new_entries,
