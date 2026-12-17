@@ -149,9 +149,15 @@ export default function Dashboard() {
   // targets are set, exactly like actual cost is the sum of invoice amounts. Falls back to
   // null (not 0) when no category targets exist at all, so the empty state reads "no budget
   // set yet" instead of misleadingly showing "$0 target".
+  // Targets saved on hidden categories (an old list the client has replaced) stay in the
+  // database but aren't shown or counted, so the budget is the sum of the categories in use.
+  const hiddenCategoryNames = new Set(allCategories.filter((c) => c.hidden).map((c) => c.name));
+  const shownTargets = Object.fromEntries(
+    Object.entries(categoryTargets).filter(([cat]) => !hiddenCategoryNames.has(cat)),
+  );
   const targetBudget =
-    isAdmin && Object.keys(categoryTargets).length > 0
-      ? Object.values(categoryTargets).reduce((sum, t) => sum + Number(t), 0)
+    isAdmin && Object.keys(shownTargets).length > 0
+      ? Object.values(shownTargets).reduce((sum, t) => sum + Number(t), 0)
       : null;
   // Time clock pay goes into the client's time clock category (General Labor) on top of any
   // invoices filed there, and into the project total. Clients without that category (business
@@ -191,11 +197,11 @@ export default function Dashboard() {
   }
 
   // The client's categories in its own order. A hidden category still shows while it has
-  // spend or a target, so no money drops out of the breakdown.
+  // spend or contracts, so no money drops out of the breakdown.
   const listedCategories = allCategories
-    .filter((c) => !c.hidden || actualOf(c.name) || categoryTargets[c.name] || committedBy[c.name])
+    .filter((c) => !c.hidden || actualOf(c.name) || shownTargets[c.name] || committedBy[c.name])
     .map((c) => c.name);
-  for (const cat of [...Object.keys(categoryActuals), ...Object.keys(categoryTargets), ...Object.keys(committedBy)]) {
+  for (const cat of [...Object.keys(categoryActuals), ...Object.keys(shownTargets), ...Object.keys(committedBy)]) {
     if (cat !== UNCATEGORIZED && !listedCategories.includes(cat)) listedCategories.push(cat);
   }
   const tableCategories = [...listedCategories, ...(categoryInvoices[UNCATEGORIZED] ? [UNCATEGORIZED] : [])];
@@ -310,7 +316,7 @@ export default function Dashboard() {
           </thead>
           <tbody>
             {tableCategories.map((cat) => {
-              const target = categoryTargets[cat];
+              const target = shownTargets[cat];
               const actual = actualOf(cat);
               const isLabor = cat === timeClockCategory && !!laborWeeks;
               const pct = target ? Math.min((actual / Number(target)) * 100, 100) : 0;
